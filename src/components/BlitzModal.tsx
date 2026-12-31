@@ -1,20 +1,31 @@
 import React, { useEffect, useState } from 'react';
-import { Camera, Pause, Play, Sparkles, X } from 'lucide-react';
+import { Camera, KeyRound, Pause, Pin, Play, Sparkles, X } from 'lucide-react';
 import { getQuietBonus, getRoomById, ROOMS } from '../data/homeConfig';
 import { compressImageFile } from '../utils/imageCompress';
 import { BeforeAfterSlider } from './BeforeAfterSlider';
-import type { AiBlitzAnalysis, QuestRecord } from '../types';
+import type { AiBlitzAnalysis, HiddenSpotRecord, QuestRecord } from '../types';
 
 export type LogMode = 'blitz' | 'after' | 'quick';
+
+export interface ActiveMissionContext {
+  spotId?: string;
+  title: string;
+  preloadedBefore?: string;
+  bonusXp?: number;
+  extraDewdrops?: number;
+}
 
 interface BlitzModalProps {
   isOpen: boolean;
   initialMode: LogMode;
   initialRoomId: string;
+  missionContext?: ActiveMissionContext | null;
   roomLastCleaned: Record<string, string>;
   openQuests: QuestRecord[];
+  pinnedSpots: HiddenSpotRecord[];
   hasGeminiKey: boolean;
   onClose: () => void;
+  onRequestPinSpot: (roomId: string) => void;
   onAnalyze: (payload: {
     mode: LogMode;
     roomId: string;
@@ -31,6 +42,7 @@ interface BlitzModalProps {
     dewdropsEarned: number;
     bonusLabel: string;
     matchedQuestId: string | null;
+    completedSpotId: string | null;
     beforeImage: string;
     afterImage: string;
     detectedTasks: string[];
@@ -44,10 +56,13 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
   isOpen,
   initialMode,
   initialRoomId,
+  missionContext = null,
   roomLastCleaned,
   openQuests,
+  pinnedSpots,
   hasGeminiKey,
   onClose,
+  onRequestPinSpot,
   onAnalyze,
   onSaveWin
 }) => {
@@ -60,6 +75,9 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
   const [timerRunning, setTimerRunning] = useState(false);
   const [afterEffort, setAfterEffort] = useState<'quick' | 'solid' | 'deep'>('solid');
   const [userNote, setUserNote] = useState('');
+  const [hiddenExtraOn, setHiddenExtraOn] = useState(false);
+  const [hiddenExtraLabel, setHiddenExtraLabel] = useState('');
+  const [hiddenExtraSpotId, setHiddenExtraSpotId] = useState<string | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -69,19 +87,39 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
     if (isOpen) {
       setMode(initialMode);
       setRoomId(initialRoomId || 'dining');
-      setStep(1);
-      setBeforeImg('');
       setAfterImg('');
       setTimerSec(0);
-      setTimerRunning(false);
       setAfterEffort('solid');
-      setUserNote('');
       setAnalyzing(false);
       setSaving(false);
       setErrorMsg('');
       setAnalysis(null);
+
+      if (missionContext) {
+        setUserNote(missionContext.title);
+        setHiddenExtraOn(false);
+        setHiddenExtraLabel('');
+        setHiddenExtraSpotId(missionContext.spotId || null);
+        if (missionContext.preloadedBefore) {
+          setBeforeImg(missionContext.preloadedBefore);
+          setStep(2);
+          setTimerRunning(true);
+        } else {
+          setBeforeImg('');
+          setStep(1);
+          setTimerRunning(false);
+        }
+      } else {
+        setBeforeImg('');
+        setUserNote('');
+        setStep(1);
+        setTimerRunning(false);
+        setHiddenExtraOn(false);
+        setHiddenExtraLabel('');
+        setHiddenExtraSpotId(null);
+      }
     }
-  }, [isOpen, initialMode, initialRoomId]);
+  }, [isOpen, initialMode, initialRoomId, missionContext]);
 
   useEffect(() => {
     if (!timerRunning) return;
@@ -95,6 +133,7 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
   const quietBonus = getQuietBonus(room, roomLastCleaned[room.id]);
   const hsRooms = ROOMS.filter((r) => r.group === 'horseshoe');
   const sideRooms = ROOMS.filter((r) => r.group === 'side');
+  const roomPinnedSpots = pinnedSpots.filter((s) => s.status === 'pinned' && s.roomId === roomId);
 
   const formatTimer = (sec: number) => {
     const m = Math.floor(sec / 60);
@@ -119,24 +158,51 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
   };
 
   const computeBonus = (targetRoomId: string) => {
+    if (missionContext) {
+      const xpBonus = missionContext.bonusXp ?? 35;
+      const extraDrops = missionContext.extraDewdrops ?? 30;
+      return {
+        bonusXp: xpBonus,
+        extraDewdrops: extraDrops,
+        bonusLabel: `Secret Side Mission: ${missionContext.title} (+${xpBonus} XP, +${extraDrops} 💧)`,
+        matchedQuestId: null,
+        completedSpotId: missionContext.spotId || null
+      };
+    }
+
+    if (hiddenExtraOn) {
+      const labelText = hiddenExtraLabel.trim() || 'Hidden Corner';
+      return {
+        bonusXp: 30,
+        extraDewdrops: 25,
+        bonusLabel: `Hidden Spot Bonus: ${labelText} (+30 XP, +25 💧)`,
+        matchedQuestId: null,
+        completedSpotId: hiddenExtraSpotId
+      };
+    }
+
     const targetRoom = getRoomById(targetRoomId);
     const matchingQuest = openQuests.find((q) => !q.done && q.roomId === targetRoomId);
     const qb = getQuietBonus(targetRoom, roomLastCleaned[targetRoomId]);
     if (matchingQuest) {
       return {
         bonusXp: matchingQuest.xp,
+        extraDewdrops: 0,
         bonusLabel: `${matchingQuest.title} (+${matchingQuest.xp})`,
-        matchedQuestId: matchingQuest.id
+        matchedQuestId: matchingQuest.id,
+        completedSpotId: null
       };
     }
     if (qb > 0) {
       return {
         bonusXp: qb,
+        extraDewdrops: 0,
         bonusLabel: `Quiet Bonus (+${qb})`,
-        matchedQuestId: null
+        matchedQuestId: null,
+        completedSpotId: null
       };
     }
-    return { bonusXp: 0, bonusLabel: '', matchedQuestId: null };
+    return { bonusXp: 0, extraDewdrops: 0, bonusLabel: '', matchedQuestId: null, completedSpotId: null };
   };
 
   const runAnalysis = async () => {
@@ -153,13 +219,20 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
             : 15
           : Math.max(5, Math.round(timerSec / 60) || 15);
 
+      const combinedNote = [
+        userNote.trim(),
+        hiddenExtraOn ? `Also tackled hidden space: ${hiddenExtraLabel.trim() || 'inside cabinets/drawers'}` : ''
+      ]
+        .filter(Boolean)
+        .join(' · ');
+
       const res = await onAnalyze({
         mode,
         roomId: mode === 'quick' ? 'general' : roomId,
         durationMin,
         beforeImage: mode === 'blitz' ? beforeImg : '',
         afterImage: mode !== 'quick' ? afterImg : '',
-        userNote
+        userNote: combinedNote
       });
       if (!res) {
         setAnalyzing(false);
@@ -180,14 +253,12 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
     setErrorMsg('');
     try {
       const effectiveRoomId =
-        mode === 'quick'
-          ? analysis.touchedRooms[0] || 'general'
-          : roomId;
+        mode === 'quick' ? analysis.touchedRooms[0] || 'general' : roomId;
 
-      const { bonusXp, bonusLabel, matchedQuestId } =
-        effectiveRoomId !== 'general'
+      const bonus =
+        effectiveRoomId !== 'general' || missionContext
           ? computeBonus(effectiveRoomId)
-          : { bonusXp: 0, bonusLabel: '', matchedQuestId: null };
+          : { bonusXp: 0, extraDewdrops: 0, bonusLabel: '', matchedQuestId: null, completedSpotId: null };
 
       const durationMin =
         mode === 'after'
@@ -200,8 +271,8 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
           ? 10
           : Math.max(5, Math.round(timerSec / 60) || 15);
 
-      const totalXp = Math.min(500, analysis.baseXp + bonusXp);
-      const dewdropsEarned = Math.max(10, Math.round(totalXp * 0.5));
+      const totalXp = Math.min(500, analysis.baseXp + bonus.bonusXp);
+      const dewdropsEarned = Math.min(300, Math.max(10, Math.round(totalXp * 0.5) + bonus.extraDewdrops));
 
       await onSaveWin({
         mode,
@@ -209,8 +280,9 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
         durationMin,
         xpEarned: totalXp,
         dewdropsEarned,
-        bonusLabel,
-        matchedQuestId,
+        bonusLabel: bonus.bonusLabel.slice(0, 160),
+        matchedQuestId: bonus.matchedQuestId,
+        completedSpotId: bonus.completedSpotId,
         beforeImage: mode === 'blitz' ? beforeImg : '',
         afterImage: mode !== 'quick' ? afterImg : '',
         detectedTasks: analysis.detectedTasks,
@@ -233,64 +305,71 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
 
   const previewBonus = analysis
     ? computeBonus(mode === 'quick' ? analysis.touchedRooms[0] || 'general' : roomId)
-    : { bonusXp: 0, bonusLabel: '', matchedQuestId: null };
+    : { bonusXp: 0, extraDewdrops: 0, bonusLabel: '', matchedQuestId: null, completedSpotId: null };
 
   const previewTotalXp = analysis ? Math.min(500, analysis.baseXp + previewBonus.bonusXp) : 0;
+  const previewTotalDrops = analysis
+    ? Math.min(300, Math.max(10, Math.round(previewTotalXp * 0.5) + previewBonus.extraDewdrops))
+    : 0;
 
   return (
     <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center">
       <div className="w-full max-w-[460px] max-h-[92vh] tb-bg sm:rounded-3xl rounded-t-3xl border tb-border shadow-2xl flex flex-col overflow-hidden view-enter">
         {/* Header */}
         <div className="px-4 py-3.5 border-b tb-border flex items-center justify-between gap-2 tb-card">
-          <div>
-            <h2 className="text-sm font-semibold tb-fg">
-              {mode === 'blitz'
+          <div className="min-w-0">
+            <h2 className="text-sm font-semibold tb-fg truncate">
+              {missionContext
+                ? `🗝️ ${missionContext.title}`
+                : mode === 'blitz'
                 ? 'Before → After Blitz'
                 : mode === 'after'
                 ? 'Forgot the Before? Still Counts!'
                 : 'Quick Brain-Dump'}
             </h2>
-            <p className="text-xs tb-muted">
-              {hasGeminiKey
+            <p className="text-xs tb-muted truncate">
+              {missionContext
+                ? 'Secret Side Mission · Extra Dewdrops for Bean!'
+                : hasGeminiKey
                 ? 'Live Gemini Vision photo credit enabled'
                 : 'No checkboxes — show or tell Bean what you did'}
             </p>
           </div>
           <button
             onClick={onClose}
-            className="w-8 h-8 rounded-full tint-muted flex items-center justify-center tb-fg hover:opacity-80"
+            className="w-8 h-8 rounded-full tint-muted flex items-center justify-center tb-fg hover:opacity-80 shrink-0"
             aria-label="Close"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Mode Tabs */}
-        <div className="px-4 pt-3 pb-2 flex gap-1.5">
-          {([
-            { id: 'blitz', label: 'Before → After' },
-            { id: 'after', label: 'After-Only' },
-            { id: 'quick', label: 'Brain Dump' }
-          ] as const).map((m) => (
-            <button
-              key={m.id}
-              onClick={() => {
-                setMode(m.id);
-                setStep(1);
-                setAnalysis(null);
-                setTimerRunning(false);
-                setErrorMsg('');
-              }}
-              className={`flex-1 py-2 px-2 rounded-xl text-xs font-semibold border transition-colors ${
-                mode === m.id
-                  ? 'tb-primary-bg border-transparent'
-                  : 'tb-card tb-fg tb-border'
-              }`}
-            >
-              {m.label}
-            </button>
-          ))}
-        </div>
+        {/* Mode Tabs (hidden if running a dedicated Secret Side Mission) */}
+        {!missionContext && (
+          <div className="px-4 pt-3 pb-2 flex gap-1.5">
+            {([
+              { id: 'blitz', label: 'Before → After' },
+              { id: 'after', label: 'After-Only' },
+              { id: 'quick', label: 'Brain Dump' }
+            ] as const).map((m) => (
+              <button
+                key={m.id}
+                onClick={() => {
+                  setMode(m.id);
+                  setStep(1);
+                  setAnalysis(null);
+                  setTimerRunning(false);
+                  setErrorMsg('');
+                }}
+                className={`flex-1 py-2 px-2 rounded-xl text-xs font-semibold border transition-colors ${
+                  mode === m.id ? 'tb-primary-bg border-transparent' : 'tb-card tb-fg tb-border'
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto px-4 pb-6 pt-2 space-y-4">
@@ -300,8 +379,8 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
             </div>
           )}
 
-          {/* Room Selector (for Blitz & After-Only before Step 3) */}
-          {mode !== 'quick' && step !== 3 && (
+          {/* Room Selector (for standard Blitz & After-Only before Step 3) */}
+          {mode !== 'quick' && !missionContext && step !== 3 && (
             <div className="space-y-2">
               <p className="text-xs font-semibold tb-muted">Which space are you tackling?</p>
               <div className="space-y-1.5">
@@ -343,8 +422,10 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
           {mode === 'blitz' && step === 1 && (
             <div className="tb-card border tb-border rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold">Step 1 of 2 · Snap &ldquo;Before&rdquo; Photo</span>
-                {quietBonus > 0 && (
+                <span className="text-xs font-semibold">
+                  Step 1 of 2 · Snap {missionContext ? 'Close-Up Before' : '"Before"'} Photo
+                </span>
+                {quietBonus > 0 && !missionContext && (
                   <span className="text-xs font-semibold tb-warning-text">★ +{quietBonus} Quiet Bonus</span>
                 )}
               </div>
@@ -377,7 +458,11 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
                   <label className="cursor-pointer py-6 px-4 rounded-xl tb-bg border border-dashed tb-border hover:border-[var(--tb-primary)] flex flex-col items-center justify-center gap-1.5 text-center">
                     <Camera className="w-6 h-6 tb-primary-text" />
                     <span className="text-xs font-semibold">Take or Choose Before Photo</span>
-                    <span className="text-xs tb-muted">Compressed privately for your Wins Gallery</span>
+                    <span className="text-xs tb-muted">
+                      {missionContext
+                        ? 'Open the cabinet or drawer for a quick close-up!'
+                        : 'Compressed privately for your Wins Gallery'}
+                    </span>
                     <input
                       type="file"
                       accept="image/*"
@@ -400,12 +485,14 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
             </div>
           )}
 
-          {/* BLITZ STEP 2: Timer + After Photo */}
+          {/* BLITZ STEP 2: Timer + After Photo + Hidden Spot Bonus / Pin */}
           {mode === 'blitz' && step === 2 && (
             <div className="space-y-3.5">
               <div className="tb-card border tb-border rounded-2xl p-4 space-y-2.5 text-center">
                 <p className="text-xs font-semibold tb-muted">
-                  Blitzing: {room.icon} {room.name}
+                  {missionContext
+                    ? `🗝️ ${missionContext.title} (${room.short})`
+                    : `Blitzing: ${room.icon} ${room.name}`}
                 </p>
                 <div className="text-3xl font-bold tabular-nums tracking-tight">{formatTimer(timerSec)}</div>
                 <p className="text-xs tb-muted">Clean however feels best — counts up with zero stress.</p>
@@ -419,6 +506,21 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
                   </button>
                 </div>
               </div>
+
+              {/* Pinned Before Photo Peek (when launched from a pinned photo!) */}
+              {missionContext?.preloadedBefore && beforeImg && (
+                <div className="tb-card border tb-border rounded-2xl p-3 flex items-center gap-3">
+                  <img
+                    src={beforeImg}
+                    alt="Pinned before photo"
+                    className="w-16 h-12 rounded-lg object-cover border tb-border shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold tb-success-text">✓ Pinned Before photo loaded!</p>
+                    <p className="text-xs tb-muted">Just snap your After photo when done for the swipe reveal.</p>
+                  </div>
+                </div>
+              )}
 
               <div className="tb-card border tb-border rounded-2xl p-4 space-y-3">
                 <span className="text-xs font-semibold block">Step 2 of 2 · Ready for the &ldquo;After&rdquo; Reveal?</span>
@@ -442,6 +544,63 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
                   </label>
                 )}
 
+                {/* Behind Closed Doors Bonus (for standard room blitzes) */}
+                {!missionContext && (
+                  <div className="rounded-xl tb-bg border tb-border p-3 space-y-2">
+                    <label className="flex items-center justify-between gap-2 cursor-pointer">
+                      <span className="text-xs font-semibold inline-flex items-center gap-1.5">
+                        <KeyRound className="w-3.5 h-3.5 tb-primary-text" />
+                        Also tackled a hidden spot?
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={hiddenExtraOn}
+                        onChange={(e) => setHiddenExtraOn(e.target.checked)}
+                        className="accent-[var(--tb-primary)] w-4 h-4"
+                      />
+                    </label>
+                    {hiddenExtraOn && (
+                      <div className="space-y-2 pt-1">
+                        <p className="text-xs tb-success-text font-medium">
+                          +30 Bonus XP &amp; +25 💧 Extra Dewdrops (even if cabinet doors are closed!)
+                        </p>
+                        {roomPinnedSpots.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {roomPinnedSpots.map((s) => (
+                              <button
+                                key={s.id}
+                                type="button"
+                                onClick={() => {
+                                  setHiddenExtraLabel(s.title);
+                                  setHiddenExtraSpotId(s.id);
+                                }}
+                                className={`px-2 py-1 rounded-lg text-xs border ${
+                                  hiddenExtraSpotId === s.id
+                                    ? 'tb-primary-bg border-transparent'
+                                    : 'tb-card tb-border tb-fg'
+                                }`}
+                              >
+                                📌 {s.title}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        <input
+                          type="text"
+                          maxLength={80}
+                          value={hiddenExtraLabel}
+                          onChange={(e) => {
+                            setHiddenExtraLabel(e.target.value);
+                            setHiddenExtraSpotId(null);
+                          }}
+                          placeholder="e.g., Organized Tupperware cabinet, under sink..."
+                          className="w-full rounded-lg tb-card border tb-border px-2.5 py-1.5 text-xs tb-fg focus:outline-none focus:border-[var(--tb-primary)]"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <input
                   type="text"
                   value={userNote}
@@ -460,6 +619,16 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
                   {analyzing ? 'Bean is checking your win...' : 'Calculate My Credit'}
                 </button>
               </div>
+
+              {/* Spot a messy cabinet mid-blitz? Drop a pin without losing your timer! */}
+              <button
+                type="button"
+                onClick={() => onRequestPinSpot(roomId)}
+                className="w-full py-2.5 px-3 rounded-xl tb-card border border-dashed tb-border text-xs font-semibold tb-muted hover:tb-fg hover:border-[var(--tb-primary)] flex items-center justify-center gap-1.5"
+              >
+                <Pin className="w-3.5 h-3.5 tb-primary-text" />
+                <span>Spotted a messy cabinet or drawer? Pin it for later</span>
+              </button>
             </div>
           )}
 
@@ -626,7 +795,7 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
               >
                 {saving
                   ? 'Saving to your Wins Gallery...'
-                  : `Claim +${previewTotalXp} XP & +${Math.max(10, Math.round(previewTotalXp * 0.5))} 💧`}
+                  : `Claim +${previewTotalXp} XP & +${previewTotalDrops} 💧`}
               </button>
             </div>
           )}

@@ -1,16 +1,18 @@
 rules_version = '2';
 
 // Assumed Data Model:
-// - Collection profiles (ID: {profileId} == owner UID) -> fields: ownerId (string, immutable, <=128), displayName (string, <=100), xp (int, 0..10000000, non-decreasing), dewdrops (int, 0..10000000), companionId (string, 1..50), themeId (string, 1..50), ownedDecor (unique list, <=30), equippedDecor (unique list, <=30), roomLastCleaned (map, <=20 keys), updatedAt (string, 10..40)
-// - Collection wins (ID: auto) -> fields: ownerId (string, immutable, <=128), roomId (enum of 9 room IDs), mode (enum: blitz|after|quick), durationMin (int, 0..600), xpEarned (int, 1..500), dewdropsEarned (int, 0..500), bonusLabel (string, <=160), beforeImage (string, <=260000), afterImage (string, <=260000), detectedTasks (list, <=15), clutterTags (list, <=10), summaryNote (string, <=500), createdAt (string, immutable, 10..40)
+// - Collection profiles (ID: {profileId} == owner UID) -> fields: ownerId (string, immutable, <=128), displayName (string, <=100), xp (int, 0..10000000, non-decreasing), dewdrops (int, 0..10000000), companionId (string, 1..50), themeId (string, 1..50), ownedDecor (unique catalog IDs, <=30), equippedDecor (subset of ownedDecor, <=30), roomLastCleaned (map with only known room keys, <=8 keys), updatedAt (string, 10..40)
+// - Collection wins (ID: auto) -> fields: ownerId (string, immutable, <=128), roomId (enum of 9 room IDs), mode (enum: blitz|after|quick), durationMin (int, 0..600), xpEarned (int, 1..500), dewdropsEarned (int, 0..300), bonusLabel (string, <=160), beforeImage (string, <=260000), afterImage (string, <=260000), detectedTasks (list, <=15), clutterTags (list, <=10), summaryNote (string, <=500), createdAt (string, immutable, 10..40)
 // - Collection quests (ID: auto) -> fields: ownerId (string, immutable, <=128), title (string, 1..120), xp (int, 5..300), roomId (string, <=40), tag (string, <=60), done (bool), completedAt (string, <=40), createdAt (string, immutable, 10..40)
 // - Collection systems (ID: auto) -> fields: ownerId (string, immutable, <=128), title (string, 1..120), zone (string, 1..80), frequency (string, <=100), pattern (string, 1..500), suggestion (string, 1..500), status (enum: new|trying|solved), createdAt (string, immutable, 10..40)
+// - Collection hiddenSpots (ID: auto) -> fields: ownerId (string, immutable, <=128), roomId (enum of 9 room IDs), title (string, 1..120), note (string, <=300), photoImage (string, <=260000), status (enum: pinned|done), completedAt (string, <=40), createdAt (string, immutable, 10..40)
 //
 // Access Matrix:
-// - profiles/{profileId}: get/delete -> owner (profileId == auth.uid); list -> denied; create -> owner with ownerId == profileId, xp == 0, dewdrops <= 100; update -> owner with immutable ownerId, bounded xp/dewdrops delta
+// - profiles/{profileId}: get/delete -> owner (profileId == auth.uid); list -> denied; create -> owner with ownerId == profileId, xp == 0, dewdrops <= 100, starter decor only; update -> owner with immutable ownerId, bounded xp/dewdrops delta
 // - wins/{winId}: get/list/delete -> owner (resource.data.ownerId == auth.uid); create -> owner with ownerId == auth.uid; update -> denied (immutable log)
 // - quests/{questId}: get/list/delete -> owner (resource.data.ownerId == auth.uid); create -> owner with ownerId == auth.uid; update -> owner with immutable ownerId & createdAt
 // - systems/{systemId}: get/list/delete -> owner (resource.data.ownerId == auth.uid); create -> owner with ownerId == auth.uid; update -> owner with immutable ownerId & createdAt
+// - hiddenSpots/{spotId}: get/list/delete -> owner (resource.data.ownerId == auth.uid); create -> owner with ownerId == auth.uid; update -> owner with immutable ownerId & createdAt
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -34,6 +36,24 @@ service cloud.firestore {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
     }
 
+    function isValidRoomTimestampEntry(rooms, key) {
+      return !(key in rooms) || (rooms[key] is string && rooms[key].size() >= 10 && rooms[key].size() <= 40);
+    }
+
+    function isValidRoomMap(rooms) {
+      return rooms is map
+        && rooms.size() <= 8
+        && rooms.keys().hasOnly(['living', 'dining', 'kitchen', 'office', 'bedroom', 'spare', 'bathroom', 'laundry'])
+        && isValidRoomTimestampEntry(rooms, 'living')
+        && isValidRoomTimestampEntry(rooms, 'dining')
+        && isValidRoomTimestampEntry(rooms, 'kitchen')
+        && isValidRoomTimestampEntry(rooms, 'office')
+        && isValidRoomTimestampEntry(rooms, 'bedroom')
+        && isValidRoomTimestampEntry(rooms, 'spare')
+        && isValidRoomTimestampEntry(rooms, 'bathroom')
+        && isValidRoomTimestampEntry(rooms, 'laundry');
+    }
+
     function isValidProfile(data) {
       return hasRequiredFields([
           'ownerId', 'displayName', 'xp', 'dewdrops', 'companionId',
@@ -49,9 +69,13 @@ service cloud.firestore {
         && data.dewdrops is int && data.dewdrops >= 0 && data.dewdrops <= 10000000
         && data.companionId is string && data.companionId.size() >= 1 && data.companionId.size() <= 50
         && data.themeId is string && data.themeId.size() >= 1 && data.themeId.size() <= 50
-        && data.ownedDecor is list && data.ownedDecor.size() <= 30 && data.ownedDecor.toSet().size() == data.ownedDecor.size()
-        && data.equippedDecor is list && data.equippedDecor.size() <= 30 && data.equippedDecor.toSet().size() == data.equippedDecor.size()
-        && data.roomLastCleaned is map && data.roomLastCleaned.size() <= 20
+        && data.ownedDecor is list && data.ownedDecor.size() <= 30
+        && data.ownedDecor.toSet().size() == data.ownedDecor.size()
+        && data.ownedDecor.hasOnly(['rug', 'plant', 'lights', 'teacup', 'bookshelf', 'lamp', 'art', 'hanging'])
+        && data.equippedDecor is list && data.equippedDecor.size() <= 30
+        && data.equippedDecor.toSet().size() == data.equippedDecor.size()
+        && data.ownedDecor.hasAll(data.equippedDecor)
+        && isValidRoomMap(data.roomLastCleaned)
         && data.updatedAt is string && data.updatedAt.size() >= 10 && data.updatedAt.size() <= 40;
     }
 
@@ -71,7 +95,7 @@ service cloud.firestore {
         && data.mode in ['blitz', 'after', 'quick']
         && data.durationMin is int && data.durationMin >= 0 && data.durationMin <= 600
         && data.xpEarned is int && data.xpEarned >= 1 && data.xpEarned <= 500
-        && data.dewdropsEarned is int && data.dewdropsEarned >= 0 && data.dewdropsEarned <= 500
+        && data.dewdropsEarned is int && data.dewdropsEarned >= 0 && data.dewdropsEarned <= 300
         && data.bonusLabel is string && data.bonusLabel.size() <= 160
         && data.beforeImage is string && data.beforeImage.size() <= 260000
         && data.afterImage is string && data.afterImage.size() <= 260000
@@ -115,6 +139,23 @@ service cloud.firestore {
         && data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 40;
     }
 
+    function isValidHiddenSpot(data) {
+      return hasRequiredFields([
+          'ownerId', 'roomId', 'title', 'note', 'photoImage', 'status', 'completedAt', 'createdAt'
+        ])
+        && hasOnlyAllowedFields([
+          'ownerId', 'roomId', 'title', 'note', 'photoImage', 'status', 'completedAt', 'createdAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.roomId in ['living', 'dining', 'kitchen', 'office', 'bedroom', 'spare', 'bathroom', 'laundry', 'general']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.note is string && data.note.size() <= 300
+        && data.photoImage is string && data.photoImage.size() <= 260000
+        && data.status in ['pinned', 'done']
+        && data.completedAt is string && data.completedAt.size() <= 40
+        && data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 40;
+    }
+
     match /profiles/{profileId} {
       allow get: if isOwner(profileId);
       allow list: if false;
@@ -122,6 +163,7 @@ service cloud.firestore {
         && request.resource.data.ownerId == profileId
         && request.resource.data.xp == 0
         && request.resource.data.dewdrops <= 100
+        && request.resource.data.ownedDecor.hasOnly(['rug', 'plant'])
         && isValidProfile(request.resource.data);
       allow update: if isOwner(profileId)
         && areImmutableFieldsUnchanged(['ownerId'])
@@ -162,6 +204,18 @@ service cloud.firestore {
         && resource.data.ownerId == request.auth.uid
         && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
         && isValidSystemIdea(request.resource.data);
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /hiddenSpots/{spotId} {
+      allow get, list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidHiddenSpot(request.resource.data);
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
+        && isValidHiddenSpot(request.resource.data);
       allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
     }
   }

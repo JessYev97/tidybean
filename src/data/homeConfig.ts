@@ -164,6 +164,29 @@ export const STARTER_QUESTS = [
   { title: 'Daily Anchor: Vitamins & Water', xp: 25, roomId: '', tag: 'Self-Care' }
 ];
 
+export interface HiddenMissionPrompt {
+  id: string;
+  roomId: string;
+  title: string;
+  hint: string;
+  xp: number;
+  dewdrops: number;
+}
+
+export const HIDDEN_MISSION_PROMPTS: HiddenMissionPrompt[] = [
+  { id: 'hm-k1', roomId: 'kitchen', title: 'One kitchen cabinet shelf', hint: 'Just one shelf — toss expired items & stack neatly.', xp: 65, dewdrops: 45 },
+  { id: 'hm-k2', roomId: 'kitchen', title: 'Kitchen junk drawer rescue', hint: '5-minute sort: keep what you use, toss stray rubber bands & receipts.', xp: 60, dewdrops: 45 },
+  { id: 'hm-k3', roomId: 'kitchen', title: 'Under the kitchen sink', hint: 'Pull out bottles, quick wipe, put only what belongs back.', xp: 70, dewdrops: 50 },
+  { id: 'hm-k4', roomId: 'kitchen', title: 'One fridge door shelf', hint: 'Clear old condiments & wipe sticky rings — super satisfying!', xp: 55, dewdrops: 40 },
+  { id: 'hm-l1', roomId: 'living', title: 'Under couch cushions & throw basket', hint: 'Rescue stray socks, pens, and crumbs hiding out of sight.', xp: 55, dewdrops: 40 },
+  { id: 'hm-d1', roomId: 'dining', title: 'Clear one mail / paper stack', hint: 'Recycle junk mail and put keepers in one neat spot.', xp: 55, dewdrops: 40 },
+  { id: 'hm-b1', roomId: 'bathroom', title: 'Under the bathroom vanity', hint: 'Toss empty bottles & group daily essentials together.', xp: 65, dewdrops: 45 },
+  { id: 'hm-o1', roomId: 'office', title: 'One desk drawer or cable tangle', hint: 'Untangle cords or clear just the top drawer — zero perfection needed.', xp: 65, dewdrops: 45 },
+  { id: 'hm-m1', roomId: 'bedroom', title: 'Nightstand drawer or closet floor', hint: 'Clear hidden bedside clutter or line up shoes on the closet floor.', xp: 60, dewdrops: 45 },
+  { id: 'hm-ln1', roomId: 'laundry', title: 'Detergent shelf & stray sock bin', hint: 'Wipe drips, toss empty jugs, and pair up lonely socks.', xp: 65, dewdrops: 50 },
+  { id: 'hm-s1', roomId: 'spare', title: 'One box or corner in the Spare Room', hint: 'Don’t touch the whole room — just sort one single bin or corner!', xp: 75, dewdrops: 55 }
+];
+
 export const STARTER_SYSTEMS = [
   {
     title: 'Dining Corner "Drop-Zone" Intercept',

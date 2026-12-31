@@ -16,11 +16,14 @@ import {
 } from 'firebase/firestore';
 import {
   Camera,
+  Check,
   Home,
   Images,
   Lightbulb,
+  Pin,
   Plus,
   Settings,
+  Shuffle,
   Sparkles,
   Sprout,
   Trash2
@@ -42,6 +45,7 @@ import {
   getQuietBonus,
   getRoomById,
   getRoomStatus,
+  HIDDEN_MISSION_PROMPTS,
   makeAllFreshTimestamps,
   makeStarterRoomTimestamps,
   ROOMS,
@@ -51,10 +55,12 @@ import {
 import { BeanRoomSvg } from './components/BeanRoomSvg';
 import { HomeFloorPlan } from './components/HomeFloorPlan';
 import { BeforeAfterSlider } from './components/BeforeAfterSlider';
-import { BlitzModal, type LogMode } from './components/BlitzModal';
+import { BlitzModal, type ActiveMissionContext, type LogMode } from './components/BlitzModal';
+import { PinHiddenSpotModal } from './components/PinHiddenSpotModal';
 import { SettingsModal } from './components/SettingsModal';
 import type {
   AiBlitzAnalysis,
+  HiddenSpotRecord,
   QuestRecord,
   SystemIdeaRecord,
   UserProfile,
@@ -99,11 +105,24 @@ export default function App() {
   const [wins, setWins] = useState<WinRecord[]>([]);
   const [quests, setQuests] = useState<QuestRecord[]>([]);
   const [systems, setSystems] = useState<SystemIdeaRecord[]>([]);
+  const [hiddenSpots, setHiddenSpots] = useState<HiddenSpotRecord[]>([]);
+  const [missionSeed, setMissionSeed] = useState<number>(0);
+  const [showPinnedDrawer, setShowPinnedDrawer] = useState(false);
 
-  const [logModal, setLogModal] = useState<{ open: boolean; mode: LogMode; roomId: string }>({
+  const [logModal, setLogModal] = useState<{
+    open: boolean;
+    mode: LogMode;
+    roomId: string;
+    missionContext?: ActiveMissionContext | null;
+  }>({
     open: false,
     mode: 'blitz',
-    roomId: 'dining'
+    roomId: 'dining',
+    missionContext: null
+  });
+  const [pinModal, setPinModal] = useState<{ open: boolean; roomId: string }>({
+    open: false,
+    roomId: 'kitchen'
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [newQuestTitle, setNewQuestTitle] = useState('');
@@ -223,6 +242,7 @@ export default function App() {
         setWins([]);
         setQuests([]);
         setSystems([]);
+        setHiddenSpots([]);
         return;
       }
 
@@ -284,6 +304,20 @@ export default function App() {
             setSystems(list);
           },
           (err) => handleFirestoreError(err, OperationType.LIST, 'systems')
+        )
+      );
+
+      // Hidden Spots listener
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'hiddenSpots'), where('ownerId', '==', currentUser.uid)),
+          (snap) => {
+            const list = snap.docs
+              .map((d) => ({ id: d.id, ...(d.data() as Omit<HiddenSpotRecord, 'id'>) }))
+              .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+            setHiddenSpots(list);
+          },
+          (err) => handleFirestoreError(err, OperationType.LIST, 'hiddenSpots')
         )
       );
     });
@@ -396,6 +430,7 @@ export default function App() {
     dewdropsEarned: number;
     bonusLabel: string;
     matchedQuestId: string | null;
+    completedSpotId: string | null;
     beforeImage: string;
     afterImage: string;
     detectedTasks: string[];
@@ -462,6 +497,18 @@ export default function App() {
       }
     }
 
+    // Auto-complete pinned Hidden Spot if tackled!
+    if (data.completedSpotId) {
+      try {
+        await updateDoc(doc(db, 'hiddenSpots', data.completedSpotId), {
+          status: 'done',
+          completedAt: now
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `hiddenSpots/${data.completedSpotId}`);
+      }
+    }
+
     const newStage = getCurrentStageIndex(nextXp);
     setBeanSpeech(data.summaryNote);
     if (newStage > prevStage) {
@@ -470,6 +517,104 @@ export default function App() {
       notify(`+${data.xpEarned} XP · +${data.dewdropsEarned} 💧`, `Saved to your Wins Gallery!`);
     }
     setActiveTab('gallery');
+  };
+
+  const handleSaveHiddenPin = async (data: {
+    roomId: string;
+    title: string;
+    note: string;
+    photoImage: string;
+  }) => {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) return;
+
+    const now = new Date().toISOString();
+    try {
+      await addDoc(collection(db, 'hiddenSpots'), {
+        ownerId: activeUser.uid,
+        roomId: data.roomId,
+        title: data.title,
+        note: data.note,
+        photoImage: data.photoImage,
+        status: 'pinned',
+        completedAt: '',
+        createdAt: now
+      });
+      notify('Hidden Spot Pinned 📌', `${data.title} — Bean will shuffle it in later!`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, 'hiddenSpots');
+    }
+  };
+
+  const handleDeleteHiddenPin = async (spotId: string) => {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) return;
+    try {
+      await deleteDoc(doc(db, 'hiddenSpots', spotId));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `hiddenSpots/${spotId}`);
+    }
+  };
+
+  const handleQuickCompleteMission = async (mission: {
+    spotId?: string;
+    roomId: string;
+    title: string;
+    xp: number;
+    dewdrops: number;
+  }) => {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) return;
+
+    const now = new Date().toISOString();
+    const room = getRoomById(mission.roomId);
+
+    try {
+      await addDoc(collection(db, 'wins'), {
+        ownerId: activeUser.uid,
+        roomId: mission.roomId,
+        mode: 'quick',
+        durationMin: 10,
+        xpEarned: mission.xp,
+        dewdropsEarned: mission.dewdrops,
+        bonusLabel: `Secret Side Mission: ${mission.title}`,
+        beforeImage: '',
+        afterImage: '',
+        detectedTasks: [`Secret Side Mission: ${mission.title}`],
+        clutterTags: ['Hidden Space'],
+        summaryNote: `Awesome! Rescued "${mission.title}" in the ${room.short} for bonus Dewdrops!`,
+        createdAt: now
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, 'wins');
+    }
+
+    const updatedRooms = { ...profile.roomLastCleaned, [mission.roomId]: now };
+    try {
+      await updateDoc(doc(db, 'profiles', activeUser.uid), {
+        xp: profile.xp + mission.xp,
+        dewdrops: profile.dewdrops + mission.dewdrops,
+        roomLastCleaned: updatedRooms,
+        updatedAt: now
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `profiles/${activeUser.uid}`);
+    }
+
+    if (mission.spotId) {
+      try {
+        await updateDoc(doc(db, 'hiddenSpots', mission.spotId), {
+          status: 'done',
+          completedAt: now
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `hiddenSpots/${mission.spotId}`);
+      }
+    }
+
+    setMissionSeed((s) => s + 1);
+    setBeanSpeech(`You conquered "${mission.title}"! Extra Dewdrops for my cozy room!`);
+    notify(`+${mission.xp} XP · +${mission.dewdrops} 💧`, `Secret Side Mission complete!`);
   };
 
   const handleToggleQuest = async (q: QuestRecord) => {
@@ -666,6 +811,42 @@ export default function App() {
   const freshSideCount = sideRooms.filter(
     (r) => getRoomStatus(r, profile.roomLastCleaned[r.id]) === 'fresh'
   ).length;
+
+  // Shuffleable Secret Side Mission deck (user's pinned hidden spots + curated cozy prompts)
+  const activePinnedSpots = useMemo(
+    () => hiddenSpots.filter((s) => s.status === 'pinned'),
+    [hiddenSpots]
+  );
+
+  const missionDeck = useMemo(() => {
+    const pinnedCards = activePinnedSpots.map((s) => ({
+      id: `pin-${s.id}`,
+      spotId: s.id,
+      isPinned: true,
+      roomId: s.roomId,
+      title: s.title,
+      hint: s.note || 'You pinned this hidden corner earlier — ready whenever you are!',
+      photoImage: s.photoImage,
+      xp: 65,
+      dewdrops: 50
+    }));
+    const curatedCards = HIDDEN_MISSION_PROMPTS.map((p) => ({
+      id: p.id,
+      spotId: undefined as string | undefined,
+      isPinned: false,
+      roomId: p.roomId,
+      title: p.title,
+      hint: p.hint,
+      photoImage: '',
+      xp: p.xp,
+      dewdrops: p.dewdrops
+    }));
+    return [...pinnedCards, ...curatedCards];
+  }, [activePinnedSpots]);
+
+  const activeMission = missionDeck.length
+    ? missionDeck[missionSeed % missionDeck.length]
+    : null;
 
   const actualStageIdx = getCurrentStageIndex(profile.xp);
   const currentEvo = EVOLUTIONS[actualStageIdx];
@@ -959,6 +1140,152 @@ export default function App() {
                 })}
               </div>
             </section>
+
+            {/* SECRET SIDE MISSION (One Cozy Hidden Space Opportunity at a Time!) */}
+            {activeMission && (
+              <section className="tb-card border tb-border rounded-2xl p-4 space-y-3 shadow-sm">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <h2 className="text-sm font-semibold">🗝️ Secret Side Mission</h2>
+                    <p className="text-xs tb-muted truncate">
+                      One hidden space at a time · Extra 💧 for Bean&apos;s room
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      onClick={() => setMissionSeed((s) => s + 1)}
+                      className="p-2 rounded-xl tb-bg border tb-border tb-fg hover:border-[var(--tb-primary)]"
+                      title="Shuffle to another hidden spot"
+                      aria-label="Shuffle mission"
+                    >
+                      <Shuffle className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => setPinModal({ open: true, roomId: 'kitchen' })}
+                      className="px-2.5 py-1.5 rounded-xl tint-primary tb-primary-text text-xs font-semibold inline-flex items-center gap-1"
+                    >
+                      <Pin className="w-3.5 h-3.5" />
+                      Pin Spot
+                    </button>
+                  </div>
+                </div>
+
+                {/* Active Single Opportunity Card */}
+                <div className="rounded-xl tb-bg border tb-border p-3.5 space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
+                            activeMission.isPinned
+                              ? 'tint-warning tb-warning-text'
+                              : 'tint-primary tb-primary-text'
+                          }`}
+                        >
+                          {activeMission.isPinned ? '📌 Your Pinned Spot' : '🎲 Random Opportunity'}
+                        </span>
+                        <span className="text-xs tb-muted">
+                          {getRoomById(activeMission.roomId).icon} {getRoomById(activeMission.roomId).short}
+                        </span>
+                      </div>
+                      <h3 className="text-sm font-semibold tb-fg">{activeMission.title}</h3>
+                      <p className="text-xs tb-muted leading-relaxed">{activeMission.hint}</p>
+                    </div>
+                  </div>
+
+                  {activeMission.photoImage && (
+                    <div className="rounded-xl overflow-hidden border tb-border aspect-[16/9] tb-card relative">
+                      <img
+                        src={activeMission.photoImage}
+                        alt={activeMission.title}
+                        className="w-full h-full object-cover block"
+                      />
+                      <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded-md bg-black/60 text-white text-xs font-medium">
+                        Before photo ready!
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold tb-success-text tabular-nums">
+                      +{activeMission.xp} XP · +{activeMission.dewdrops} 💧
+                    </span>
+                    {activePinnedSpots.length > 0 && (
+                      <button
+                        onClick={() => setShowPinnedDrawer((v) => !v)}
+                        className="tb-muted hover:tb-fg underline"
+                      >
+                        {showPinnedDrawer ? 'Hide' : `${activePinnedSpots.length} pinned`}
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      onClick={() =>
+                        setLogModal({
+                          open: true,
+                          mode: 'blitz',
+                          roomId: activeMission.roomId,
+                          missionContext: {
+                            spotId: activeMission.spotId,
+                            title: activeMission.title,
+                            preloadedBefore: activeMission.photoImage || undefined,
+                            bonusXp: 35,
+                            extraDewdrops: 30
+                          }
+                        })
+                      }
+                      className="py-2 px-3 rounded-xl tb-primary-bg text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                      Tackle Now
+                    </button>
+                    <button
+                      onClick={() =>
+                        handleQuickCompleteMission({
+                          spotId: activeMission.spotId,
+                          roomId: activeMission.roomId,
+                          title: activeMission.title,
+                          xp: activeMission.xp,
+                          dewdrops: activeMission.dewdrops
+                        })
+                      }
+                      className="py-2 px-3 rounded-xl tb-card border tb-border tb-fg text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:border-[var(--tb-success)]"
+                    >
+                      <Check className="w-3.5 h-3.5 tb-success-text" />
+                      Quick Done
+                    </button>
+                  </div>
+                </div>
+
+                {/* Collapsible Pinned Spots Peek (hidden by default so zero task-list overwhelm!) */}
+                {showPinnedDrawer && activePinnedSpots.length > 0 && (
+                  <div className="space-y-1.5 pt-1 border-t tb-border">
+                    <p className="text-xs font-semibold tb-muted">Pinned for future shuffles:</p>
+                    {activePinnedSpots.map((spot) => (
+                      <div
+                        key={spot.id}
+                        className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl tb-bg border tb-border text-xs"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span>{getRoomById(spot.roomId).icon}</span>
+                          <span className="font-medium truncate">{spot.title}</span>
+                          {spot.photoImage && <span className="tb-muted">📷</span>}
+                        </div>
+                        <button
+                          onClick={() => handleDeleteHiddenPin(spot.id)}
+                          className="p-1 tb-muted hover:text-red-500 shrink-0"
+                          aria-label={`Remove ${spot.title}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
 
             {/* Today's Bonus Quests */}
             <section className="space-y-2.5">
@@ -1570,12 +1897,22 @@ export default function App() {
         isOpen={logModal.open}
         initialMode={logModal.mode}
         initialRoomId={logModal.roomId}
+        missionContext={logModal.missionContext}
         roomLastCleaned={profile.roomLastCleaned}
         openQuests={quests}
+        pinnedSpots={hiddenSpots}
         hasGeminiKey={Boolean(geminiKey)}
-        onClose={() => setLogModal((prev) => ({ ...prev, open: false }))}
+        onClose={() => setLogModal((prev) => ({ ...prev, open: false, missionContext: null }))}
+        onRequestPinSpot={(rId) => setPinModal({ open: true, roomId: rId })}
         onAnalyze={handleAnalyzeBlitz}
         onSaveWin={handleSaveWin}
+      />
+
+      <PinHiddenSpotModal
+        isOpen={pinModal.open}
+        defaultRoomId={pinModal.roomId}
+        onClose={() => setPinModal((prev) => ({ ...prev, open: false }))}
+        onSavePin={handleSaveHiddenPin}
       />
 
       <SettingsModal

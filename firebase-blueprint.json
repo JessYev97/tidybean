@@ -256,6 +256,63 @@
         "status",
         "createdAt"
       ]
+    },
+    "HiddenSpot": {
+      "title": "Pinned Hidden Space Side Mission",
+      "description": "A tucked-away cabinet, drawer, or closet pinned for a future random Secret Side Mission, optionally with a quick photo that pre-fills the Before photo.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated Firebase user UID",
+          "maxLength": 128
+        },
+        "roomId": {
+          "type": "string",
+          "description": "Room identifier where this hidden space lives",
+          "maxLength": 40
+        },
+        "title": {
+          "type": "string",
+          "description": "Short name for the hidden spot (e.g. Tupperware cabinet)",
+          "maxLength": 120
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional reminder note",
+          "maxLength": 300
+        },
+        "photoImage": {
+          "type": "string",
+          "description": "Optional compressed Before photo snapped when pinning",
+          "maxLength": 260000
+        },
+        "status": {
+          "type": "string",
+          "description": "Status: pinned or done",
+          "maxLength": 20
+        },
+        "completedAt": {
+          "type": "string",
+          "description": "ISO timestamp when completed or empty string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO timestamp when pinned",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "ownerId",
+        "roomId",
+        "title",
+        "note",
+        "photoImage",
+        "status",
+        "completedAt",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -274,6 +331,10 @@
     "/systems/{systemId}": {
       "schema": "SystemIdea",
       "description": "Per-user clutter trend patterns and actionable home system tweaks"
+    },
+    "/hiddenSpots/{spotId}": {
+      "schema": "HiddenSpot",
+      "description": "Per-user pinned hidden spaces (cabinets, drawers, closets) shuffled into Secret Side Missions"
     }
   }
 }

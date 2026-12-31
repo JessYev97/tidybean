@@ -52,6 +52,18 @@ export interface SystemIdeaRecord {
   createdAt: string;
 }
 
+export interface HiddenSpotRecord {
+  id: string;
+  ownerId: string;
+  roomId: string;
+  title: string;
+  note: string;
+  photoImage: string;
+  status: 'pinned' | 'done';
+  completedAt: string;
+  createdAt: string;
+}
+
 export interface AiBlitzAnalysis {
   aiMode: 'gemini' | 'smart';
   baseXp: number;
