@@ -1,0 +1,17 @@
+{
+  "name": "TidyBean — Cozy Home & Habits",
+  "short_name": "TidyBean",
+  "description": "Cozy home cleaning and daily habits companion with Before & After photo credit and Clutter Trends Coach.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8f6f1",
+  "theme_color": "#52796f",
+  "icons": [
+    {
+      "src": "/bean-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

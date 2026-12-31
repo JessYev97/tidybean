@@ -1,0 +1,279 @@
+{
+  "entities": {
+    "Profile": {
+      "title": "User Profile & Bean Companion State",
+      "description": "Stores permanent Evolution XP, spendable Dewdrops, companion selection, theme, room decor inventory, and per-room last-cleaned timestamps.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated Firebase user UID",
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name",
+          "maxLength": 100
+        },
+        "xp": {
+          "type": "integer",
+          "description": "Permanent Evolution XP"
+        },
+        "dewdrops": {
+          "type": "integer",
+          "description": "Spendable Dewdrops currency for cozy room decor"
+        },
+        "companionId": {
+          "type": "string",
+          "description": "Selected companion character ID",
+          "maxLength": 50
+        },
+        "themeId": {
+          "type": "string",
+          "description": "Selected color theme ID",
+          "maxLength": 50
+        },
+        "ownedDecor": {
+          "type": "array",
+          "description": "List of unlocked room decor item IDs"
+        },
+        "equippedDecor": {
+          "type": "array",
+          "description": "List of currently displayed room decor item IDs"
+        },
+        "roomLastCleaned": {
+          "type": "object",
+          "description": "Map of roomId to ISO timestamp of last win"
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO timestamp of last update",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "ownerId",
+        "xp",
+        "dewdrops",
+        "companionId",
+        "themeId",
+        "ownedDecor",
+        "equippedDecor",
+        "roomLastCleaned",
+        "updatedAt"
+      ]
+    },
+    "Win": {
+      "title": "Cleaning Win & Before/After Session",
+      "description": "Stores a logged Before/After Blitz, After-Only Win, or Quick Brain-Dump with AI credit breakdown and clutter tags.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated Firebase user UID",
+          "maxLength": 128
+        },
+        "roomId": {
+          "type": "string",
+          "description": "Room identifier from home floor plan",
+          "maxLength": 40
+        },
+        "mode": {
+          "type": "string",
+          "description": "Logging mode: blitz, after, or quick",
+          "maxLength": 20
+        },
+        "durationMin": {
+          "type": "integer",
+          "description": "Duration of cleaning session in minutes"
+        },
+        "xpEarned": {
+          "type": "integer",
+          "description": "Evolution XP earned from this win"
+        },
+        "dewdropsEarned": {
+          "type": "integer",
+          "description": "Spendable Dewdrops earned from this win"
+        },
+        "bonusLabel": {
+          "type": "string",
+          "description": "Auto-claimed bonus quest or Quiet Bonus label",
+          "maxLength": 160
+        },
+        "beforeImage": {
+          "type": "string",
+          "description": "Compressed data URL for the Before photo",
+          "maxLength": 260000
+        },
+        "afterImage": {
+          "type": "string",
+          "description": "Compressed data URL for the After photo",
+          "maxLength": 260000
+        },
+        "detectedTasks": {
+          "type": "array",
+          "description": "List of concrete tasks credited by AI"
+        },
+        "clutterTags": {
+          "type": "array",
+          "description": "Clutter categories tracked for the Systems Coach"
+        },
+        "summaryNote": {
+          "type": "string",
+          "description": "Warm summary or user brain-dump text",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO timestamp when win was logged",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "ownerId",
+        "roomId",
+        "mode",
+        "durationMin",
+        "xpEarned",
+        "dewdropsEarned",
+        "bonusLabel",
+        "beforeImage",
+        "afterImage",
+        "detectedTasks",
+        "clutterTags",
+        "summaryNote",
+        "createdAt"
+      ]
+    },
+    "Quest": {
+      "title": "Bonus Quest",
+      "description": "Customizable high-value bonus task or daily anchor.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated Firebase user UID",
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "description": "Quest title",
+          "maxLength": 120
+        },
+        "xp": {
+          "type": "integer",
+          "description": "Bonus XP reward"
+        },
+        "roomId": {
+          "type": "string",
+          "description": "Optional associated room ID or empty string",
+          "maxLength": 40
+        },
+        "tag": {
+          "type": "string",
+          "description": "Category tag such as Horseshoe Core or Self-Care",
+          "maxLength": 60
+        },
+        "done": {
+          "type": "boolean",
+          "description": "Whether completed for the current day"
+        },
+        "completedAt": {
+          "type": "string",
+          "description": "ISO timestamp of last completion or empty string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO timestamp when created",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "xp",
+        "roomId",
+        "tag",
+        "done",
+        "completedAt",
+        "createdAt"
+      ]
+    },
+    "SystemIdea": {
+      "title": "Home System Suggestion",
+      "description": "AI-identified clutter pattern and actionable storage or routine tweak.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Authenticated Firebase user UID",
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "description": "System suggestion headline",
+          "maxLength": 120
+        },
+        "zone": {
+          "type": "string",
+          "description": "Affected home zone",
+          "maxLength": 80
+        },
+        "frequency": {
+          "type": "string",
+          "description": "Observed frequency label",
+          "maxLength": 100
+        },
+        "pattern": {
+          "type": "string",
+          "description": "Observed recurring clutter pattern",
+          "maxLength": 500
+        },
+        "suggestion": {
+          "type": "string",
+          "description": "Actionable storage or routine system tweak",
+          "maxLength": 500
+        },
+        "status": {
+          "type": "string",
+          "description": "Status: new, trying, or solved",
+          "maxLength": 20
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO timestamp when generated or added",
+          "maxLength": 40
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "zone",
+        "frequency",
+        "pattern",
+        "suggestion",
+        "status",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/profiles/{profileId}": {
+      "schema": "Profile",
+      "description": "Per-user companion progress, Evolution XP, Dewdrops, decor inventory, and room timestamps"
+    },
+    "/wins/{winId}": {
+      "schema": "Win",
+      "description": "Per-user Before/After photo wins, After-Only logs, and Quick Brain-Dumps"
+    },
+    "/quests/{questId}": {
+      "schema": "Quest",
+      "description": "Per-user customizable Bonus Quests and daily anchors"
+    },
+    "/systems/{systemId}": {
+      "schema": "SystemIdea",
+      "description": "Per-user clutter trend patterns and actionable home system tweaks"
+    }
+  }
+}

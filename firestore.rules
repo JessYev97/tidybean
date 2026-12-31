@@ -1,0 +1,168 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - Collection profiles (ID: {profileId} == owner UID) -> fields: ownerId (string, immutable, <=128), displayName (string, <=100), xp (int, 0..10000000, non-decreasing), dewdrops (int, 0..10000000), companionId (string, 1..50), themeId (string, 1..50), ownedDecor (unique list, <=30), equippedDecor (unique list, <=30), roomLastCleaned (map, <=20 keys), updatedAt (string, 10..40)
+// - Collection wins (ID: auto) -> fields: ownerId (string, immutable, <=128), roomId (enum of 9 room IDs), mode (enum: blitz|after|quick), durationMin (int, 0..600), xpEarned (int, 1..500), dewdropsEarned (int, 0..500), bonusLabel (string, <=160), beforeImage (string, <=260000), afterImage (string, <=260000), detectedTasks (list, <=15), clutterTags (list, <=10), summaryNote (string, <=500), createdAt (string, immutable, 10..40)
+// - Collection quests (ID: auto) -> fields: ownerId (string, immutable, <=128), title (string, 1..120), xp (int, 5..300), roomId (string, <=40), tag (string, <=60), done (bool), completedAt (string, <=40), createdAt (string, immutable, 10..40)
+// - Collection systems (ID: auto) -> fields: ownerId (string, immutable, <=128), title (string, 1..120), zone (string, 1..80), frequency (string, <=100), pattern (string, 1..500), suggestion (string, 1..500), status (enum: new|trying|solved), createdAt (string, immutable, 10..40)
+//
+// Access Matrix:
+// - profiles/{profileId}: get/delete -> owner (profileId == auth.uid); list -> denied; create -> owner with ownerId == profileId, xp == 0, dewdrops <= 100; update -> owner with immutable ownerId, bounded xp/dewdrops delta
+// - wins/{winId}: get/list/delete -> owner (resource.data.ownerId == auth.uid); create -> owner with ownerId == auth.uid; update -> denied (immutable log)
+// - quests/{questId}: get/list/delete -> owner (resource.data.ownerId == auth.uid); create -> owner with ownerId == auth.uid; update -> owner with immutable ownerId & createdAt
+// - systems/{systemId}: get/list/delete -> owner (resource.data.ownerId == auth.uid); create -> owner with ownerId == auth.uid; update -> owner with immutable ownerId & createdAt
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidProfile(data) {
+      return hasRequiredFields([
+          'ownerId', 'displayName', 'xp', 'dewdrops', 'companionId',
+          'themeId', 'ownedDecor', 'equippedDecor', 'roomLastCleaned', 'updatedAt'
+        ])
+        && hasOnlyAllowedFields([
+          'ownerId', 'displayName', 'xp', 'dewdrops', 'companionId',
+          'themeId', 'ownedDecor', 'equippedDecor', 'roomLastCleaned', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.displayName is string && data.displayName.size() <= 100
+        && data.xp is int && data.xp >= 0 && data.xp <= 10000000
+        && data.dewdrops is int && data.dewdrops >= 0 && data.dewdrops <= 10000000
+        && data.companionId is string && data.companionId.size() >= 1 && data.companionId.size() <= 50
+        && data.themeId is string && data.themeId.size() >= 1 && data.themeId.size() <= 50
+        && data.ownedDecor is list && data.ownedDecor.size() <= 30 && data.ownedDecor.toSet().size() == data.ownedDecor.size()
+        && data.equippedDecor is list && data.equippedDecor.size() <= 30 && data.equippedDecor.toSet().size() == data.equippedDecor.size()
+        && data.roomLastCleaned is map && data.roomLastCleaned.size() <= 20
+        && data.updatedAt is string && data.updatedAt.size() >= 10 && data.updatedAt.size() <= 40;
+    }
+
+    function isValidWin(data) {
+      return hasRequiredFields([
+          'ownerId', 'roomId', 'mode', 'durationMin', 'xpEarned', 'dewdropsEarned',
+          'bonusLabel', 'beforeImage', 'afterImage', 'detectedTasks', 'clutterTags',
+          'summaryNote', 'createdAt'
+        ])
+        && hasOnlyAllowedFields([
+          'ownerId', 'roomId', 'mode', 'durationMin', 'xpEarned', 'dewdropsEarned',
+          'bonusLabel', 'beforeImage', 'afterImage', 'detectedTasks', 'clutterTags',
+          'summaryNote', 'createdAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.roomId in ['living', 'dining', 'kitchen', 'office', 'bedroom', 'spare', 'bathroom', 'laundry', 'general']
+        && data.mode in ['blitz', 'after', 'quick']
+        && data.durationMin is int && data.durationMin >= 0 && data.durationMin <= 600
+        && data.xpEarned is int && data.xpEarned >= 1 && data.xpEarned <= 500
+        && data.dewdropsEarned is int && data.dewdropsEarned >= 0 && data.dewdropsEarned <= 500
+        && data.bonusLabel is string && data.bonusLabel.size() <= 160
+        && data.beforeImage is string && data.beforeImage.size() <= 260000
+        && data.afterImage is string && data.afterImage.size() <= 260000
+        && data.detectedTasks is list && data.detectedTasks.size() <= 15
+        && data.clutterTags is list && data.clutterTags.size() <= 10
+        && data.summaryNote is string && data.summaryNote.size() <= 500
+        && data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 40;
+    }
+
+    function isValidQuest(data) {
+      return hasRequiredFields([
+          'ownerId', 'title', 'xp', 'roomId', 'tag', 'done', 'completedAt', 'createdAt'
+        ])
+        && hasOnlyAllowedFields([
+          'ownerId', 'title', 'xp', 'roomId', 'tag', 'done', 'completedAt', 'createdAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.xp is int && data.xp >= 5 && data.xp <= 300
+        && data.roomId is string && data.roomId.size() <= 40
+        && data.tag is string && data.tag.size() <= 60
+        && data.done is bool
+        && data.completedAt is string && data.completedAt.size() <= 40
+        && data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 40;
+    }
+
+    function isValidSystemIdea(data) {
+      return hasRequiredFields([
+          'ownerId', 'title', 'zone', 'frequency', 'pattern', 'suggestion', 'status', 'createdAt'
+        ])
+        && hasOnlyAllowedFields([
+          'ownerId', 'title', 'zone', 'frequency', 'pattern', 'suggestion', 'status', 'createdAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.zone is string && data.zone.size() >= 1 && data.zone.size() <= 80
+        && data.frequency is string && data.frequency.size() <= 100
+        && data.pattern is string && data.pattern.size() >= 1 && data.pattern.size() <= 500
+        && data.suggestion is string && data.suggestion.size() >= 1 && data.suggestion.size() <= 500
+        && data.status in ['new', 'trying', 'solved']
+        && data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 40;
+    }
+
+    match /profiles/{profileId} {
+      allow get: if isOwner(profileId);
+      allow list: if false;
+      allow create: if isOwner(profileId)
+        && request.resource.data.ownerId == profileId
+        && request.resource.data.xp == 0
+        && request.resource.data.dewdrops <= 100
+        && isValidProfile(request.resource.data);
+      allow update: if isOwner(profileId)
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidProfile(request.resource.data)
+        && request.resource.data.xp >= resource.data.xp
+        && request.resource.data.xp <= resource.data.xp + 600
+        && request.resource.data.dewdrops <= resource.data.dewdrops + 300;
+      allow delete: if isOwner(profileId);
+    }
+
+    match /wins/{winId} {
+      allow get, list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidWin(request.resource.data);
+      allow update: if false;
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /quests/{questId} {
+      allow get, list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidQuest(request.resource.data);
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
+        && isValidQuest(request.resource.data);
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    match /systems/{systemId} {
+      allow get, list: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidSystemIdea(request.resource.data);
+      allow update: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
+        && isValidSystemIdea(request.resource.data);
+      allow delete: if isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+  }
+}
