@@ -19,6 +19,11 @@ export const HomeFloorPlan: React.FC<HomeFloorPlanProps> = ({
         ? 'color-mix(in srgb, var(--tb-success) 20%, var(--tb-card))'
         : 'color-mix(in srgb, var(--tb-success) 13%, var(--tb-card))';
     }
+    if (status === 'unlogged') {
+      return isHs
+        ? 'color-mix(in srgb, var(--tb-primary) 9%, var(--tb-card))'
+        : 'color-mix(in srgb, var(--tb-muted) 7%, var(--tb-card))';
+    }
     if (getQuietBonus(r, roomLastCleaned[r.id]) > 0) {
       return 'color-mix(in srgb, var(--tb-warning) 18%, var(--tb-card))';
     }
@@ -30,6 +35,7 @@ export const HomeFloorPlan: React.FC<HomeFloorPlanProps> = ({
   const strokeFor = (r: RoomDef, isHs: boolean) => {
     const status = getRoomStatus(r, roomLastCleaned[r.id]);
     if (status === 'fresh') return 'var(--tb-success)';
+    if (status === 'unlogged') return isHs ? 'var(--tb-primary)' : 'var(--tb-border)';
     if (getQuietBonus(r, roomLastCleaned[r.id]) > 0 || isHs) return 'var(--tb-warning)';
     return 'var(--tb-border)';
   };
@@ -38,11 +44,14 @@ export const HomeFloorPlan: React.FC<HomeFloorPlanProps> = ({
   const dining = getRoomById('dining');
   const kitchen = getRoomById('kitchen');
 
-  if (mapView === 'horseshoe') {
-    const livingFresh = getRoomStatus(living, roomLastCleaned.living) === 'fresh';
-    const diningFresh = getRoomStatus(dining, roomLastCleaned.dining) === 'fresh';
-    const kitchenFresh = getRoomStatus(kitchen, roomLastCleaned.kitchen) === 'fresh';
+  const hsStatusLabel = (r: RoomDef, freshText: string, readyText: string) => {
+    const st = getRoomStatus(r, roomLastCleaned[r.id]);
+    if (st === 'fresh') return freshText;
+    if (st === 'unlogged') return 'Tap to Blitz';
+    return readyText;
+  };
 
+  if (mapView === 'horseshoe') {
     return (
       <svg viewBox="0 0 380 248" className="w-full h-auto block" aria-label="Interactive Horseshoe floor plan">
         <defs>
@@ -75,7 +84,7 @@ export const HomeFloorPlan: React.FC<HomeFloorPlanProps> = ({
             🛋️ Front Living Room
           </text>
           <text x="224" y="96" textAnchor="middle" fontSize="12" fill="var(--tb-muted)">
-            {livingFresh ? '✓ Fresh' : 'Needs reset · Tap'}
+            {hsStatusLabel(living, '✓ Fresh', 'Needs reset · Tap')}
           </text>
         </g>
 
@@ -89,7 +98,7 @@ export const HomeFloorPlan: React.FC<HomeFloorPlanProps> = ({
             Dining
           </text>
           <text x="62" y="203" textAnchor="middle" fontSize="12" fill="var(--tb-muted)">
-            {diningFresh ? '✓ Fresh' : 'Needs reset'}
+            {hsStatusLabel(dining, '✓ Fresh', 'Needs reset')}
           </text>
         </g>
 
@@ -101,7 +110,7 @@ export const HomeFloorPlan: React.FC<HomeFloorPlanProps> = ({
             🍳 Kitchen
           </text>
           <text x="258" y="201" textAnchor="middle" fontSize="12" fill="var(--tb-muted)">
-            {kitchenFresh ? '✓ Fresh · Parallel galley' : 'Needs reset · Tap'}
+            {hsStatusLabel(kitchen, '✓ Fresh · Parallel galley', 'Needs reset · Tap')}
           </text>
         </g>
 

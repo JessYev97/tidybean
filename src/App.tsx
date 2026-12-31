@@ -42,6 +42,7 @@ import {
   getQuietBonus,
   getRoomById,
   getRoomStatus,
+  makeAllFreshTimestamps,
   makeStarterRoomTimestamps,
   ROOMS,
   STARTER_QUESTS,
@@ -332,6 +333,28 @@ export default function App() {
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `profiles/${auth.currentUser.uid}`);
       }
+    }
+  };
+
+  const handleResetRooms = async (mode: 'clear' | 'fresh-today') => {
+    const nextRooms = mode === 'fresh-today' ? makeAllFreshTimestamps() : {};
+    setProfile((prev) => ({ ...prev, roomLastCleaned: nextRooms }));
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) return;
+    try {
+      await updateDoc(doc(db, 'profiles', activeUser.uid), {
+        roomLastCleaned: nextRooms,
+        updatedAt: new Date().toISOString()
+      });
+      setSettingsOpen(false);
+      notify(
+        mode === 'fresh-today' ? 'Baseline Set: All Fresh Today!' : 'Fresh Slate Ready!',
+        mode === 'fresh-today'
+          ? 'All 8 rooms now start from today'
+          : 'Cleared starter dates — rooms will track as you blitz them'
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `profiles/${activeUser.uid}`);
     }
   };
 
@@ -1563,6 +1586,7 @@ export default function App() {
         onClose={() => setSettingsOpen(false)}
         onSelectTheme={handleSelectTheme}
         onSaveGeminiKey={handleSaveGeminiKey}
+        onResetRooms={handleResetRooms}
         onSignOut={async () => {
           await signOutUser();
           setSettingsOpen(false);

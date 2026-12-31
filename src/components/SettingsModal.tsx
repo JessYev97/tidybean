@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { KeyRound, LogOut, Palette, X } from 'lucide-react';
+import { KeyRound, LogOut, Palette, RotateCcw, X } from 'lucide-react';
 import { THEMES } from '../data/homeConfig';
 
 interface SettingsModalProps {
@@ -10,6 +10,7 @@ interface SettingsModalProps {
   onClose: () => void;
   onSelectTheme: (themeId: string) => void;
   onSaveGeminiKey: (key: string) => void;
+  onResetRooms: (mode: 'clear' | 'fresh-today') => Promise<void>;
   onSignOut: () => void;
   onSignIn: () => void;
 }
@@ -22,11 +23,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onClose,
   onSelectTheme,
   onSaveGeminiKey,
+  onResetRooms,
   onSignOut,
   onSignIn
 }) => {
   const [keyInput, setKeyInput] = useState(geminiKey);
   const [savedFlag, setSavedFlag] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
 
   if (!isOpen) return null;
 
@@ -37,13 +40,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setTimeout(() => setSavedFlag(false), 2200);
   };
 
+  const handleReset = async (mode: 'clear' | 'fresh-today') => {
+    setResetBusy(true);
+    try {
+      await onResetRooms(mode);
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center">
       <div className="w-full max-w-[460px] max-h-[90vh] tb-bg sm:rounded-3xl rounded-t-3xl border tb-border shadow-2xl overflow-hidden view-enter flex flex-col">
         <div className="px-4 py-3.5 border-b tb-border flex items-center justify-between tb-card">
           <div>
             <h2 className="text-sm font-semibold">TidyBean Settings</h2>
-            <p className="text-xs tb-muted">Themes, live AI photo vision &amp; account</p>
+            <p className="text-xs tb-muted">Themes, baseline, live AI vision &amp; account</p>
           </div>
           <button
             onClick={onClose}
@@ -77,6 +89,35 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <span className="text-xs font-semibold">{t.name}</span>
                 </button>
               ))}
+            </div>
+          </section>
+
+          {/* Home Room Baseline */}
+          <section className="tb-card border tb-border rounded-2xl p-4 space-y-2.5">
+            <div className="flex items-center gap-1.5 text-xs font-semibold">
+              <RotateCcw className="w-4 h-4 tb-primary-text" />
+              <span>Home Room Baseline</span>
+            </div>
+            <p className="text-xs tb-muted leading-relaxed">
+              Reset your room counters anytime without losing XP, Dewdrops, Bean decor, or your Wins Gallery.
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={resetBusy}
+                onClick={() => handleReset('clear')}
+                className="py-2 px-3 rounded-xl tb-bg border tb-border text-xs font-semibold hover:border-[var(--tb-primary)] disabled:opacity-50"
+              >
+                Start Fresh (Clear)
+              </button>
+              <button
+                type="button"
+                disabled={resetBusy}
+                onClick={() => handleReset('fresh-today')}
+                className="py-2 px-3 rounded-xl tint-success tb-success-text text-xs font-semibold disabled:opacity-50"
+              >
+                Mark All Fresh Today
+              </button>
             </div>
           </section>
 

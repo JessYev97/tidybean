@@ -108,15 +108,16 @@ export function getCurrentStageIndex(xp: number): number {
   return idx;
 }
 
-export function getDaysSince(isoTimestamp?: string): number {
-  if (!isoTimestamp) return 5;
+export function getDaysSince(isoTimestamp?: string): number | null {
+  if (!isoTimestamp) return null;
   const diffMs = Date.now() - new Date(isoTimestamp).getTime();
   if (Number.isNaN(diffMs) || diffMs < 0) return 0;
   return Math.floor(diffMs / (1000 * 60 * 60 * 24));
 }
 
-export function getRoomStatus(room: RoomDef, lastCleanedIso?: string): 'fresh' | 'ready' | 'quiet' {
+export function getRoomStatus(room: RoomDef, lastCleanedIso?: string): 'unlogged' | 'fresh' | 'ready' | 'quiet' {
   const days = getDaysSince(lastCleanedIso);
+  if (days === null) return 'unlogged';
   if (room.group === 'horseshoe') {
     if (days <= 1) return 'fresh';
     return 'ready';
@@ -127,16 +128,16 @@ export function getRoomStatus(room: RoomDef, lastCleanedIso?: string): 'fresh' |
 
 export function getQuietBonus(room: RoomDef, lastCleanedIso?: string): number {
   const days = getDaysSince(lastCleanedIso);
+  if (days === null || days < 3) return 0;
   if (room.group === 'horseshoe') {
-    return days >= 3 ? Math.min(60, days * 10) : 0;
+    return Math.min(60, days * 10);
   }
-  if (days < 3) return 0;
   return Math.min(100, days * 10);
 }
 
 export function formatQuietLabel(room: RoomDef, lastCleanedIso?: string): string {
-  if (!lastCleanedIso) return 'Quiet 5 days';
   const days = getDaysSince(lastCleanedIso);
+  if (days === null) return 'Not logged yet';
   if (days === 0) return 'Tidied today';
   if (days === 1) return 'Tidied yesterday';
   if (getRoomStatus(room, lastCleanedIso) === 'fresh') return `Tidied ${days} days ago`;
@@ -144,18 +145,16 @@ export function formatQuietLabel(room: RoomDef, lastCleanedIso?: string): string
 }
 
 export function makeStarterRoomTimestamps(): Record<string, string> {
-  const now = Date.now();
-  const day = 24 * 60 * 60 * 1000;
-  return {
-    living: new Date(now - 4 * 60 * 60 * 1000).toISOString(),
-    dining: new Date(now - 2 * day).toISOString(),
-    kitchen: new Date(now - 18 * 60 * 60 * 1000).toISOString(),
-    office: new Date(now - 6 * day).toISOString(),
-    bedroom: new Date(now - 3 * day).toISOString(),
-    spare: new Date(now - 9 * day).toISOString(),
-    bathroom: new Date(now - 2 * day).toISOString(),
-    laundry: new Date(now - 5 * day).toISOString()
-  };
+  return {};
+}
+
+export function makeAllFreshTimestamps(): Record<string, string> {
+  const now = new Date().toISOString();
+  const map: Record<string, string> = {};
+  for (const r of ROOMS) {
+    map[r.id] = now;
+  }
+  return map;
 }
 
 export const STARTER_QUESTS = [
