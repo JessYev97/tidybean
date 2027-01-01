@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { KeyRound, LogOut, Palette, RotateCcw, X } from 'lucide-react';
+import { KeyRound, LogOut, Palette, RotateCcw, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
 import { THEMES } from '../data/homeConfig';
 
 interface SettingsModalProps {
@@ -7,8 +7,11 @@ interface SettingsModalProps {
   themeId: string;
   userEmail: string | null;
   geminiKey: string;
+  soundEnabled: boolean;
   onClose: () => void;
   onSelectTheme: (themeId: string) => void;
+  onToggleSound: (enabled: boolean) => void;
+  onTestCelebration: () => void;
   onSaveGeminiKey: (key: string) => void;
   onResetRooms: (mode: 'clear' | 'fresh-today') => Promise<void>;
   onSignOut: () => void;
@@ -20,8 +23,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   themeId,
   userEmail,
   geminiKey,
+  soundEnabled,
   onClose,
   onSelectTheme,
+  onToggleSound,
+  onTestCelebration,
   onSaveGeminiKey,
   onResetRooms,
   onSignOut,
@@ -55,7 +61,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="px-4 py-3.5 border-b tb-border flex items-center justify-between tb-card">
           <div>
             <h2 className="text-sm font-semibold">TidyBean Settings</h2>
-            <p className="text-xs tb-muted">Themes, baseline, live AI vision &amp; account</p>
+            <p className="text-xs tb-muted">Themes, celebration sounds, baseline &amp; account</p>
           </div>
           <button
             onClick={onClose}
@@ -90,6 +96,40 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </button>
               ))}
             </div>
+          </section>
+
+          {/* Celebration Fanfare & Fireworks */}
+          <section className="tb-card border tb-border rounded-2xl p-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold">
+                {soundEnabled ? (
+                  <Volume2 className="w-4 h-4 tb-primary-text" />
+                ) : (
+                  <VolumeX className="w-4 h-4 tb-muted" />
+                )}
+                <span>Celebration Fanfare &amp; Fireworks</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => onToggleSound(!soundEnabled)}
+                className={`px-3 py-1 rounded-full text-xs font-semibold transition-colors ${
+                  soundEnabled ? 'tint-success tb-success-text' : 'tint-muted tb-muted'
+                }`}
+              >
+                {soundEnabled ? 'Sound On' : 'Muted'}
+              </button>
+            </div>
+            <p className="text-xs tb-muted leading-relaxed">
+              Plays a cozy level-up chime with fireworks &amp; confetti whenever you claim a win or evolve Bean.
+            </p>
+            <button
+              type="button"
+              onClick={onTestCelebration}
+              className="w-full py-2 px-3 rounded-xl tint-primary tb-primary-text text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Test Fireworks &amp; Fanfare 🎆</span>
+            </button>
           </section>
 
           {/* Home Room Baseline */}

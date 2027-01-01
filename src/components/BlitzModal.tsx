@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera, ImagePlus, KeyRound, Mic, Pause, Pin, Play, Sparkles, Square, X } from 'lucide-react';
 import { getQuietBonus, getRoomById, ROOMS } from '../data/homeConfig';
 import { compressImageFile } from '../utils/imageCompress';
+import { playSparkleChime, unlockCelebrationAudio } from '../utils/celebrationSound';
 import { BeforeAfterSlider } from './BeforeAfterSlider';
 import type { AiBlitzAnalysis, HiddenSpotRecord, QuestRecord } from '../types';
 
@@ -60,6 +61,7 @@ interface BlitzModalProps {
   openQuests: QuestRecord[];
   pinnedSpots: HiddenSpotRecord[];
   hasGeminiKey: boolean;
+  soundEnabled?: boolean;
   onClose: () => void;
   onRequestPinSpot: (roomId: string) => void;
   onAnalyze: (payload: {
@@ -97,6 +99,7 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
   openQuests,
   pinnedSpots,
   hasGeminiKey,
+  soundEnabled = true,
   onClose,
   onRequestPinSpot,
   onAnalyze,
@@ -425,6 +428,7 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
   };
 
   const runAnalysis = async () => {
+    unlockCelebrationAudio();
     setErrorMsg('');
     const effectiveNote = (latestSpokenRef.current || userNote).trim();
     if (latestSpokenRef.current) {
@@ -472,6 +476,7 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
       }
       setAnalysis(res);
       setStep(3);
+      playSparkleChime(soundEnabled);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Something went wrong analyzing this session.');
     } finally {
@@ -481,6 +486,7 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
 
   const handleSave = async () => {
     if (!analysis) return;
+    unlockCelebrationAudio();
     setSaving(true);
     setErrorMsg('');
     try {

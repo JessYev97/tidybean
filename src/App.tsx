@@ -59,6 +59,13 @@ import { BeforeAfterSlider } from './components/BeforeAfterSlider';
 import { BlitzModal, type ActiveMissionContext, type LogMode } from './components/BlitzModal';
 import { PinHiddenSpotModal } from './components/PinHiddenSpotModal';
 import { SettingsModal } from './components/SettingsModal';
+import { CelebrationOverlay, type CelebrationPayload } from './components/CelebrationOverlay';
+import {
+  playEvolutionFanfare,
+  playSparkleChime,
+  playWinFanfare,
+  unlockCelebrationAudio
+} from './utils/celebrationSound';
 import type {
   AiBlitzAnalysis,
   HiddenSpotRecord,
@@ -138,7 +145,62 @@ export default function App() {
     }
   });
 
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem('tidybean_sound_enabled');
+      return saved === null ? true : saved !== 'false';
+    } catch {
+      return true;
+    }
+  });
+
+  const [celebration, setCelebration] = useState<CelebrationPayload | null>(null);
   const [toast, setToast] = useState<{ title: string; sub: string } | null>(null);
+
+  const handleToggleSound = (enabled: boolean) => {
+    setSoundEnabled(enabled);
+    try {
+      window.localStorage.setItem('tidybean_sound_enabled', enabled ? 'true' : 'false');
+    } catch {
+      // ignore storage errors
+    }
+    if (enabled) {
+      unlockCelebrationAudio();
+      playSparkleChime(true);
+    }
+  };
+
+  const triggerCelebration = (payload: Omit<CelebrationPayload, 'id'>) => {
+    if (payload.kind === 'evolution') {
+      playEvolutionFanfare(soundEnabled);
+      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        try {
+          navigator.vibrate([40, 50, 70, 50, 110]);
+        } catch {
+          // ignore
+        }
+      }
+    } else if (payload.kind === 'win') {
+      playWinFanfare(soundEnabled);
+      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        try {
+          navigator.vibrate([30, 40, 70]);
+        } catch {
+          // ignore
+        }
+      }
+    } else {
+      playSparkleChime(soundEnabled);
+      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        try {
+          navigator.vibrate([25, 30, 40]);
+        } catch {
+          // ignore
+        }
+      }
+    }
+    setCelebration({ ...payload, id: Date.now() });
+  };
 
   const notify = (title: string, sub: string) => {
     setToast({ title, sub });
@@ -511,11 +573,26 @@ export default function App() {
     }
 
     const newStage = getCurrentStageIndex(nextXp);
+    const roomLabel = data.roomId === 'general' ? 'Home & Daily Habits' : getRoomById(data.roomId).name;
     setBeanSpeech(data.summaryNote);
     if (newStage > prevStage) {
-      notify(`Bean Evolved into ${EVOLUTIONS[newStage].name}! 🌟`, `+${data.xpEarned} XP & +${data.dewdropsEarned} 💧`);
+      triggerCelebration({
+        kind: 'evolution',
+        badge: '🌟',
+        title: `Bean Evolved into ${EVOLUTIONS[newStage].name}!`,
+        subtitle: `${roomLabel} win pushed Bean to Stage ${EVOLUTIONS[newStage].stage}!`,
+        xp: data.xpEarned,
+        dewdrops: data.dewdropsEarned
+      });
     } else {
-      notify(`+${data.xpEarned} XP · +${data.dewdropsEarned} 💧`, `Saved to your Wins Gallery!`);
+      triggerCelebration({
+        kind: 'win',
+        badge: data.mode === 'quick' ? '✨' : '🎆',
+        title: data.mode === 'quick' ? 'Brain Dump Claimed!' : `${roomLabel} Complete!`,
+        subtitle: data.bonusLabel || 'Saved to your Wins Gallery!',
+        xp: data.xpEarned,
+        dewdrops: data.dewdropsEarned
+      });
     }
     setActiveTab('gallery');
   };
@@ -564,6 +641,7 @@ export default function App() {
     xp: number;
     dewdrops: number;
   }) => {
+    unlockCelebrationAudio();
     const activeUser = await ensureSignedIn();
     if (!activeUser) return;
 
@@ -590,10 +668,12 @@ export default function App() {
       handleFirestoreError(err, OperationType.CREATE, 'wins');
     }
 
+    const prevStage = getCurrentStageIndex(profile.xp);
+    const nextXp = profile.xp + mission.xp;
     const updatedRooms = { ...profile.roomLastCleaned, [mission.roomId]: now };
     try {
       await updateDoc(doc(db, 'profiles', activeUser.uid), {
-        xp: profile.xp + mission.xp,
+        xp: nextXp,
         dewdrops: profile.dewdrops + mission.dewdrops,
         roomLastCleaned: updatedRooms,
         updatedAt: now
@@ -613,12 +693,32 @@ export default function App() {
       }
     }
 
+    const newStage = getCurrentStageIndex(nextXp);
     setMissionSeed((s) => s + 1);
     setBeanSpeech(`You conquered "${mission.title}"! Extra Dewdrops for my cozy room!`);
-    notify(`+${mission.xp} XP · +${mission.dewdrops} 💧`, `Secret Side Mission complete!`);
+    if (newStage > prevStage) {
+      triggerCelebration({
+        kind: 'evolution',
+        badge: '🌟',
+        title: `Bean Evolved into ${EVOLUTIONS[newStage].name}!`,
+        subtitle: `Secret Mission "${mission.title}" unlocked Stage ${EVOLUTIONS[newStage].stage}!`,
+        xp: mission.xp,
+        dewdrops: mission.dewdrops
+      });
+    } else {
+      triggerCelebration({
+        kind: 'win',
+        badge: '🗝️',
+        title: 'Secret Side Mission Cleared!',
+        subtitle: mission.title,
+        xp: mission.xp,
+        dewdrops: mission.dewdrops
+      });
+    }
   };
 
   const handleToggleQuest = async (q: QuestRecord) => {
+    if (!q.done) unlockCelebrationAudio();
     const activeUser = await ensureSignedIn();
     if (!activeUser) return;
 
@@ -635,11 +735,13 @@ export default function App() {
 
     if (markingDone) {
       const drops = Math.max(10, Math.round(q.xp * 0.5));
+      const prevStage = getCurrentStageIndex(profile.xp);
+      const nextXp = profile.xp + q.xp;
       const updatedRooms = { ...profile.roomLastCleaned };
       if (q.roomId) updatedRooms[q.roomId] = now;
       try {
         await updateDoc(doc(db, 'profiles', activeUser.uid), {
-          xp: profile.xp + q.xp,
+          xp: nextXp,
           dewdrops: profile.dewdrops + drops,
           roomLastCleaned: updatedRooms,
           updatedAt: now
@@ -647,8 +749,27 @@ export default function App() {
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `profiles/${activeUser.uid}`);
       }
+      const newStage = getCurrentStageIndex(nextXp);
       setBeanSpeech(`Woohoo! You knocked out "${q.title}"!`);
-      notify(`+${q.xp} XP · +${drops} 💧`, `Completed: ${q.title}`);
+      if (newStage > prevStage) {
+        triggerCelebration({
+          kind: 'evolution',
+          badge: '🌟',
+          title: `Bean Evolved into ${EVOLUTIONS[newStage].name}!`,
+          subtitle: `Bonus Quest unlocked Stage ${EVOLUTIONS[newStage].stage}!`,
+          xp: q.xp,
+          dewdrops: drops
+        });
+      } else {
+        triggerCelebration({
+          kind: 'mini',
+          badge: '🎉',
+          title: 'Bonus Quest Complete!',
+          subtitle: q.title,
+          xp: q.xp,
+          dewdrops: drops
+        });
+      }
     }
   };
 
@@ -700,6 +821,7 @@ export default function App() {
   };
 
   const handleUpdateSystemStatus = async (s: SystemIdeaRecord, status: 'new' | 'trying' | 'solved') => {
+    if (status === 'solved' && s.status !== 'solved') unlockCelebrationAudio();
     const activeUser = await ensureSignedIn();
     if (!activeUser) return;
 
@@ -713,16 +835,37 @@ export default function App() {
       notify('System Active!', `Bean will track ${s.zone} for clutter drops`);
     } else if (status === 'solved' && s.status !== 'solved') {
       const now = new Date().toISOString();
+      const prevStage = getCurrentStageIndex(profile.xp);
+      const nextXp = profile.xp + 60;
       try {
         await updateDoc(doc(db, 'profiles', activeUser.uid), {
-          xp: profile.xp + 60,
+          xp: nextXp,
           dewdrops: profile.dewdrops + 30,
           updatedAt: now
         });
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `profiles/${activeUser.uid}`);
       }
-      notify('+60 XP · +30 💧', `Home System Working: ${s.title}`);
+      const newStage = getCurrentStageIndex(nextXp);
+      if (newStage > prevStage) {
+        triggerCelebration({
+          kind: 'evolution',
+          badge: '🌟',
+          title: `Bean Evolved into ${EVOLUTIONS[newStage].name}!`,
+          subtitle: `Home System "${s.title}" pushed Bean to Stage ${EVOLUTIONS[newStage].stage}!`,
+          xp: 60,
+          dewdrops: 30
+        });
+      } else {
+        triggerCelebration({
+          kind: 'mini',
+          badge: '💡',
+          title: 'Home System Working!',
+          subtitle: s.title,
+          xp: 60,
+          dewdrops: 30
+        });
+      }
     }
   };
 
@@ -762,6 +905,7 @@ export default function App() {
   };
 
   const handleBuyOrToggleDecor = async (decorId: string) => {
+    unlockCelebrationAudio();
     const activeUser = await ensureSignedIn();
     if (!activeUser) return;
 
@@ -784,6 +928,7 @@ export default function App() {
           equippedDecor: [...profile.equippedDecor, decorId],
           updatedAt: now
         });
+        playSparkleChime(soundEnabled);
         notify(`Unlocked ${item.name}! ${item.icon}`, "Placed in Bean's cozy nook");
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `profiles/${activeUser.uid}`);
@@ -804,6 +949,7 @@ export default function App() {
   };
 
   const handleBuyOrSelectBackdrop = async (backdropId: string) => {
+    unlockCelebrationAudio();
     const activeUser = await ensureSignedIn();
     if (!activeUser) return;
 
@@ -833,6 +979,9 @@ export default function App() {
         equippedDecor: nextEquipped,
         updatedAt: now
       });
+      if (!alreadyOwned) {
+        playSparkleChime(soundEnabled);
+      }
       notify(
         alreadyOwned ? `Room Backdrop: ${bg.name} ${bg.icon}` : `Unlocked ${bg.name}! ${bg.icon}`,
         bg.isDark ? "Bean's nook is cozy & dim — lights shine bright!" : "Bean's nook is bright & sunlit!"
@@ -2020,6 +2169,7 @@ export default function App() {
         openQuests={quests}
         pinnedSpots={hiddenSpots}
         hasGeminiKey={Boolean(geminiKey)}
+        soundEnabled={soundEnabled}
         onClose={() => setLogModal((prev) => ({ ...prev, open: false, missionContext: null }))}
         onRequestPinSpot={(rId) => setPinModal({ open: true, roomId: rId })}
         onAnalyze={handleAnalyzeBlitz}
@@ -2038,8 +2188,21 @@ export default function App() {
         themeId={profile.themeId}
         userEmail={user?.email || null}
         geminiKey={geminiKey}
+        soundEnabled={soundEnabled}
         onClose={() => setSettingsOpen(false)}
         onSelectTheme={handleSelectTheme}
+        onToggleSound={handleToggleSound}
+        onTestCelebration={() => {
+          unlockCelebrationAudio();
+          triggerCelebration({
+            kind: 'win',
+            badge: '🎆',
+            title: 'TidyBean Level-Up!',
+            subtitle: 'Fireworks & fanfare are ready for your next cleaning win!',
+            xp: 120,
+            dewdrops: 60
+          });
+        }}
         onSaveGeminiKey={handleSaveGeminiKey}
         onResetRooms={handleResetRooms}
         onSignOut={async () => {
@@ -2052,6 +2215,9 @@ export default function App() {
           await ensureSignedIn();
         }}
       />
+
+      {/* Full-Screen Fireworks, Confetti & Achievement Overlay */}
+      <CelebrationOverlay celebration={celebration} onDone={() => setCelebration(null)} />
     </div>
   );
 }
