@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Camera, Pin, X } from 'lucide-react';
+import { Camera, ImagePlus, Pin, X } from 'lucide-react';
 import { ROOMS } from '../data/homeConfig';
 import { compressImageFile } from '../utils/imageCompress';
 
@@ -56,6 +56,7 @@ export const PinHiddenSpotModal: React.FC<PinHiddenSpotModalProps> = ({
 
   const handlePhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setErrorMsg('');
     try {
@@ -168,7 +169,7 @@ export const PinHiddenSpotModal: React.FC<PinHiddenSpotModalProps> = ({
           <div className="space-y-1.5">
             <p className="text-xs font-semibold">Quick peek photo (optional)</p>
             <p className="text-xs tb-muted">
-              Snap it now so Bean reminds you visually — and pre-loads it as your Before photo later!
+              Snap or upload one now so Bean reminds you visually — and pre-loads it as your Before photo later!
             </p>
             {photoImage ? (
               <div className="space-y-2">
@@ -178,23 +179,35 @@ export const PinHiddenSpotModal: React.FC<PinHiddenSpotModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setPhotoImage('')}
-                  className="text-xs font-medium tb-muted hover:tb-fg"
+                  className="text-xs font-medium tb-muted hover:tb-fg underline"
                 >
-                  Remove photo
+                  Change photo
                 </button>
               </div>
             ) : (
-              <label className="cursor-pointer py-4 px-4 rounded-xl tb-card border border-dashed tb-border hover:border-[var(--tb-primary)] flex items-center justify-center gap-2 text-xs font-semibold">
-                <Camera className="w-4 h-4 tb-primary-text" />
-                <span>Snap Quick Photo of This Spot</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  className="hidden"
-                  onChange={handlePhoto}
-                />
-              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="cursor-pointer py-3.5 px-3 rounded-xl tb-card border border-dashed tb-border hover:border-[var(--tb-primary)] flex flex-col items-center justify-center gap-1.5 text-center">
+                  <Camera className="w-5 h-5 tb-primary-text" />
+                  <span className="text-xs font-semibold">Take Photo</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    className="hidden"
+                    onChange={handlePhoto}
+                  />
+                </label>
+                <label className="cursor-pointer py-3.5 px-3 rounded-xl tb-card border border-dashed tb-border hover:border-[var(--tb-primary)] flex flex-col items-center justify-center gap-1.5 text-center">
+                  <ImagePlus className="w-5 h-5 tb-primary-text" />
+                  <span className="text-xs font-semibold">Camera Roll</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={handlePhoto}
+                  />
+                </label>
+              </div>
             )}
           </div>
 

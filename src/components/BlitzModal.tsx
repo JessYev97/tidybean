@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Camera, KeyRound, Mic, Pause, Pin, Play, Sparkles, Square, X } from 'lucide-react';
+import { Camera, ImagePlus, KeyRound, Mic, Pause, Pin, Play, Sparkles, Square, X } from 'lucide-react';
 import { getQuietBonus, getRoomById, ROOMS } from '../data/homeConfig';
 import { compressImageFile } from '../utils/imageCompress';
 import { BeforeAfterSlider } from './BeforeAfterSlider';
@@ -361,6 +361,7 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>, which: 'before' | 'after') => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setErrorMsg('');
     try {
@@ -673,28 +674,42 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
                       onClick={() => setBeforeImg('')}
                       className="py-2.5 px-3 rounded-xl tb-bg border tb-border text-xs font-medium"
                     >
-                      Retake
+                      Change
                     </button>
                   </div>
                 </>
               ) : (
                 <div className="space-y-2.5">
-                  <label className="cursor-pointer py-6 px-4 rounded-xl tb-bg border border-dashed tb-border hover:border-[var(--tb-primary)] flex flex-col items-center justify-center gap-1.5 text-center">
-                    <Camera className="w-6 h-6 tb-primary-text" />
-                    <span className="text-xs font-semibold">Take or Choose Before Photo</span>
-                    <span className="text-xs tb-muted">
-                      {missionContext
-                        ? 'Open the cabinet or drawer for a quick close-up!'
-                        : 'Compressed privately for your Wins Gallery'}
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      capture="environment"
-                      className="hidden"
-                      onChange={(e) => handleFileChange(e, 'before')}
-                    />
-                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="cursor-pointer py-5 px-3 rounded-xl tb-bg border border-dashed tb-border hover:border-[var(--tb-primary)] flex flex-col items-center justify-center gap-1.5 text-center">
+                      <Camera className="w-6 h-6 tb-primary-text" />
+                      <span className="text-xs font-semibold">Take Photo</span>
+                      <span className="text-[11px] tb-muted">Open camera</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        className="hidden"
+                        onChange={(e) => handleFileChange(e, 'before')}
+                      />
+                    </label>
+                    <label className="cursor-pointer py-5 px-3 rounded-xl tb-bg border border-dashed tb-border hover:border-[var(--tb-primary)] flex flex-col items-center justify-center gap-1.5 text-center">
+                      <ImagePlus className="w-6 h-6 tb-primary-text" />
+                      <span className="text-xs font-semibold">Camera Roll</span>
+                      <span className="text-[11px] tb-muted">Pick existing</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => handleFileChange(e, 'before')}
+                      />
+                    </label>
+                  </div>
+                  <p className="text-[11px] tb-muted text-center">
+                    {missionContext
+                      ? 'Open the cabinet or drawer for a quick close-up!'
+                      : 'Compressed privately for your Wins Gallery'}
+                  </p>
                   <button
                     onClick={() => {
                       setStep(2);
@@ -803,22 +818,49 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
                 <span className="text-xs font-semibold block">Step 2 of 2 · Ready for the &ldquo;After&rdquo; Reveal?</span>
 
                 {afterImg ? (
-                  <div className="rounded-xl overflow-hidden border tb-border aspect-[16/10] tb-bg">
-                    <img src={afterImg} alt="After preview" className="w-full h-full object-cover" />
+                  <div className="space-y-1.5">
+                    <div className="rounded-xl overflow-hidden border tb-border aspect-[16/10] tb-bg">
+                      <img src={afterImg} alt="After preview" className="w-full h-full object-cover" />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setAfterImg('')}
+                      className="text-xs font-medium tb-muted hover:tb-fg underline"
+                    >
+                      Change photo
+                    </button>
                   </div>
                 ) : (
-                  <label className="cursor-pointer py-5 px-4 rounded-xl tb-bg border border-dashed tb-border hover:border-[var(--tb-primary)] flex flex-col items-center justify-center gap-1.5 text-center">
-                    <Camera className="w-6 h-6 tb-success-text" />
-                    <span className="text-xs font-semibold">Take or Choose After Photo</span>
-                    <span className="text-xs tb-muted">Unlocks the swipeable Before / After card</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      capture="environment"
-                      className="hidden"
-                      onChange={(e) => handleFileChange(e, 'after')}
-                    />
-                  </label>
+                  <div className="space-y-1.5">
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="cursor-pointer py-4 px-3 rounded-xl tb-bg border border-dashed tb-border hover:border-[var(--tb-primary)] flex flex-col items-center justify-center gap-1.5 text-center">
+                        <Camera className="w-6 h-6 tb-success-text" />
+                        <span className="text-xs font-semibold">Take Photo</span>
+                        <span className="text-[11px] tb-muted">Open camera</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          capture="environment"
+                          className="hidden"
+                          onChange={(e) => handleFileChange(e, 'after')}
+                        />
+                      </label>
+                      <label className="cursor-pointer py-4 px-3 rounded-xl tb-bg border border-dashed tb-border hover:border-[var(--tb-primary)] flex flex-col items-center justify-center gap-1.5 text-center">
+                        <ImagePlus className="w-6 h-6 tb-success-text" />
+                        <span className="text-xs font-semibold">Camera Roll</span>
+                        <span className="text-[11px] tb-muted">Pick existing</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => handleFileChange(e, 'after')}
+                        />
+                      </label>
+                    </div>
+                    <p className="text-[11px] tb-muted text-center">
+                      Unlocks the swipeable Before / After card
+                    </p>
+                  </div>
                 )}
 
                 {/* Behind Closed Doors Bonus (for standard room blitzes) */}
@@ -935,21 +977,44 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
             <div className="tb-card border tb-border rounded-2xl p-4 space-y-3">
               <p className="text-xs font-semibold">Show off the finished space (no Before photo needed!)</p>
               {afterImg ? (
-                <div className="rounded-xl overflow-hidden border tb-border aspect-[16/10] tb-bg">
-                  <img src={afterImg} alt="After preview" className="w-full h-full object-cover" />
+                <div className="space-y-1.5">
+                  <div className="rounded-xl overflow-hidden border tb-border aspect-[16/10] tb-bg">
+                    <img src={afterImg} alt="After preview" className="w-full h-full object-cover" />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setAfterImg('')}
+                    className="text-xs font-medium tb-muted hover:tb-fg underline"
+                  >
+                    Change photo
+                  </button>
                 </div>
               ) : (
-                <label className="cursor-pointer py-6 px-4 rounded-xl tb-bg border border-dashed tb-border hover:border-[var(--tb-primary)] flex flex-col items-center gap-1.5 text-center">
-                  <Camera className="w-6 h-6 tb-success-text" />
-                  <span className="text-xs font-semibold">Take or Upload After Photo</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    className="hidden"
-                    onChange={(e) => handleFileChange(e, 'after')}
-                  />
-                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="cursor-pointer py-5 px-3 rounded-xl tb-bg border border-dashed tb-border hover:border-[var(--tb-primary)] flex flex-col items-center gap-1.5 text-center">
+                    <Camera className="w-6 h-6 tb-success-text" />
+                    <span className="text-xs font-semibold">Take Photo</span>
+                    <span className="text-[11px] tb-muted">Open camera</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      className="hidden"
+                      onChange={(e) => handleFileChange(e, 'after')}
+                    />
+                  </label>
+                  <label className="cursor-pointer py-5 px-3 rounded-xl tb-bg border border-dashed tb-border hover:border-[var(--tb-primary)] flex flex-col items-center gap-1.5 text-center">
+                    <ImagePlus className="w-6 h-6 tb-success-text" />
+                    <span className="text-xs font-semibold">Camera Roll</span>
+                    <span className="text-[11px] tb-muted">Pick existing</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => handleFileChange(e, 'after')}
+                    />
+                  </label>
+                </div>
               )}
 
               <div className="space-y-1.5">
