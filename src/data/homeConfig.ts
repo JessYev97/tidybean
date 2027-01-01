@@ -89,6 +89,25 @@ export const DECOR_CATALOG: DecorItem[] = [
   { id: 'hanging', name: 'Hanging Vine', cost: 80, icon: '🌿', desc: 'Trailing pothos by the window.' }
 ];
 
+export interface RoomBackdrop {
+  id: string;
+  name: string;
+  cost: number;
+  icon: string;
+  desc: string;
+  wallColor: string;
+  floorColor: string;
+  isDark: boolean;
+}
+
+export const ROOM_BACKDROPS: RoomBackdrop[] = [
+  { id: 'bg-cream',  name: 'Sunlit Cream',        cost: 0,  icon: '☀️', desc: 'Bright warm morning walls.',                  wallColor: '#f3f2ec', floorColor: '#ebe1cf', isDark: false },
+  { id: 'bg-dusk',   name: 'Cozy Twilight',       cost: 0,  icon: '🌆', desc: 'Soft dark evening nook — makes lights pop!',  wallColor: '#252338', floorColor: '#1b1929', isDark: true },
+  { id: 'bg-starry', name: 'Starry Night',        cost: 45, icon: '🌌', desc: 'Midnight indigo with twinkling stars & moon.', wallColor: '#131a33', floorColor: '#0e1427', isDark: true },
+  { id: 'bg-forest', name: 'Midnight Greenhouse', cost: 60, icon: '🌲', desc: 'Deep pine sanctuary with glowing fireflies.', wallColor: '#162b24', floorColor: '#1b221a', isDark: true },
+  { id: 'bg-hearth', name: 'Warm Fireside',       cost: 55, icon: '🕯️', desc: 'Snug deep cocoa cabin with amber glow.',      wallColor: '#2c1e1a', floorColor: '#201512', isDark: true }
+];
+
 export const THEMES: ThemeOption[] = [
   { id: 'cozy-sage', name: 'Cozy Sage', swatch: '#46735d', bgPreview: '#f6f4ee' },
   { id: 'warm-terracotta', name: 'Terracotta', swatch: '#b85d43', bgPreview: '#faf4ef' },

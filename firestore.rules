@@ -71,7 +71,10 @@ service cloud.firestore {
         && data.themeId is string && data.themeId.size() >= 1 && data.themeId.size() <= 50
         && data.ownedDecor is list && data.ownedDecor.size() <= 30
         && data.ownedDecor.toSet().size() == data.ownedDecor.size()
-        && data.ownedDecor.hasOnly(['rug', 'plant', 'lights', 'teacup', 'bookshelf', 'lamp', 'art', 'hanging'])
+        && data.ownedDecor.hasOnly([
+          'rug', 'plant', 'lights', 'teacup', 'bookshelf', 'lamp', 'art', 'hanging',
+          'bg-cream', 'bg-dusk', 'bg-starry', 'bg-forest', 'bg-hearth'
+        ])
         && data.equippedDecor is list && data.equippedDecor.size() <= 30
         && data.equippedDecor.toSet().size() == data.equippedDecor.size()
         && data.ownedDecor.hasAll(data.equippedDecor)

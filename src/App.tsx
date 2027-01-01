@@ -48,6 +48,7 @@ import {
   HIDDEN_MISSION_PROMPTS,
   makeAllFreshTimestamps,
   makeStarterRoomTimestamps,
+  ROOM_BACKDROPS,
   ROOMS,
   STARTER_QUESTS,
   STARTER_SYSTEMS
@@ -799,6 +800,45 @@ export default function App() {
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `profiles/${activeUser.uid}`);
       }
+    }
+  };
+
+  const handleBuyOrSelectBackdrop = async (backdropId: string) => {
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) return;
+
+    const bg = ROOM_BACKDROPS.find((b) => b.id === backdropId);
+    if (!bg) return;
+
+    const alreadyOwned = bg.cost === 0 || profile.ownedDecor.includes(backdropId);
+    if (!alreadyOwned && profile.dewdrops < bg.cost) {
+      notify('Need more Dewdrops 💧', `Earn ${bg.cost - profile.dewdrops} more to unlock ${bg.name}!`);
+      return;
+    }
+
+    const nextOwned = profile.ownedDecor.includes(backdropId)
+      ? profile.ownedDecor
+      : [...profile.ownedDecor, backdropId];
+    const nextEquipped = [
+      ...profile.equippedDecor.filter((id) => !id.startsWith('bg-')),
+      backdropId
+    ];
+    const nextDrops = alreadyOwned ? profile.dewdrops : profile.dewdrops - bg.cost;
+    const now = new Date().toISOString();
+
+    try {
+      await updateDoc(doc(db, 'profiles', activeUser.uid), {
+        dewdrops: nextDrops,
+        ownedDecor: nextOwned,
+        equippedDecor: nextEquipped,
+        updatedAt: now
+      });
+      notify(
+        alreadyOwned ? `Room Backdrop: ${bg.name} ${bg.icon}` : `Unlocked ${bg.name}! ${bg.icon}`,
+        bg.isDark ? "Bean's nook is cozy & dim — lights shine bright!" : "Bean's nook is bright & sunlit!"
+      );
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `profiles/${activeUser.uid}`);
     }
   };
 
@@ -1700,59 +1740,137 @@ export default function App() {
             </section>
 
             {beanSubTab === 'decor' ? (
-              <section className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-semibold">Cozy Room Items</h3>
-                  <span className="text-xs tb-muted">
-                    {profile.ownedDecor.length}/{DECOR_CATALOG.length} unlocked
-                  </span>
-                </div>
+              <div className="space-y-5">
+                {/* Room Backdrops */}
+                <section className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-semibold">Room Backdrops</h3>
+                    <span className="text-xs tb-muted">
+                      {ROOM_BACKDROPS.filter((b) => b.cost === 0 || profile.ownedDecor.includes(b.id)).length}/
+                      {ROOM_BACKDROPS.length} unlocked
+                    </span>
+                  </div>
 
-                <div className="grid grid-cols-2 gap-2.5">
-                  {DECOR_CATALOG.map((item) => {
-                    const owned = profile.ownedDecor.includes(item.id);
-                    const equipped = profile.equippedDecor.includes(item.id);
-                    const canAfford = profile.dewdrops >= item.cost;
+                  {(() => {
+                    const activeBgId =
+                      profile.equippedDecor.find((id) => id.startsWith('bg-')) ||
+                      (profile.equippedDecor.includes('lights') || profile.equippedDecor.includes('lamp')
+                        ? 'bg-dusk'
+                        : 'bg-cream');
 
                     return (
-                      <button
-                        key={item.id}
-                        onClick={() => handleBuyOrToggleDecor(item.id)}
-                        className={`text-left tb-card border ${
-                          equipped ? 'border-[var(--tb-success)]' : 'tb-border'
-                        } rounded-xl p-3 space-y-2 hover:border-[var(--tb-primary)] transition-colors`}
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-lg">{item.icon}</span>
-                          {owned ? (
-                            equipped ? (
-                              <span className="px-2 py-0.5 rounded-full tint-success tb-success-text text-xs font-semibold">
-                                In Room
-                              </span>
-                            ) : (
-                              <span className="px-2 py-0.5 rounded-full tint-muted tb-muted text-xs font-medium">
-                                Stored
-                              </span>
-                            )
-                          ) : (
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-xs font-semibold tabular-nums ${
-                                canAfford ? 'tint-primary tb-primary-text' : 'tint-muted tb-muted'
-                              }`}
+                      <div className="grid grid-cols-2 gap-2.5">
+                        {ROOM_BACKDROPS.map((bg) => {
+                          const owned = bg.cost === 0 || profile.ownedDecor.includes(bg.id);
+                          const isActive = activeBgId === bg.id;
+                          const canAfford = profile.dewdrops >= bg.cost;
+
+                          return (
+                            <button
+                              key={bg.id}
+                              onClick={() => handleBuyOrSelectBackdrop(bg.id)}
+                              className={`text-left tb-card border ${
+                                isActive ? 'border-[var(--tb-success)]' : 'tb-border'
+                              } rounded-xl p-3 space-y-2 hover:border-[var(--tb-primary)] transition-colors`}
                             >
-                              💧 {item.cost}
-                            </span>
-                          )}
-                        </div>
-                        <div>
-                          <p className="text-xs font-semibold tb-fg truncate">{item.name}</p>
-                          <p className="text-xs tb-muted leading-snug mt-0.5">{item.desc}</p>
-                        </div>
-                      </button>
+                              <div className="flex items-center justify-between gap-1">
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    className="w-6 h-6 rounded-lg border tb-border overflow-hidden flex flex-col shrink-0"
+                                    aria-hidden="true"
+                                  >
+                                    <span className="flex-[2] w-full" style={{ backgroundColor: bg.wallColor }} />
+                                    <span className="flex-1 w-full" style={{ backgroundColor: bg.floorColor }} />
+                                  </span>
+                                  <span className="text-base leading-none">{bg.icon}</span>
+                                </div>
+
+                                {isActive ? (
+                                  <span className="px-2 py-0.5 rounded-full tint-success tb-success-text text-xs font-semibold">
+                                    Active
+                                  </span>
+                                ) : owned ? (
+                                  <span className="px-2 py-0.5 rounded-full tint-muted tb-muted text-xs font-medium">
+                                    {bg.cost === 0 ? 'Free' : 'Owned'}
+                                  </span>
+                                ) : (
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-xs font-semibold tabular-nums ${
+                                      canAfford ? 'tint-primary tb-primary-text' : 'tint-muted tb-muted'
+                                    }`}
+                                  >
+                                    💧 {bg.cost}
+                                  </span>
+                                )}
+                              </div>
+                              <div>
+                                <p className="text-xs font-semibold tb-fg truncate">{bg.name}</p>
+                                <p className="text-xs tb-muted leading-snug mt-0.5">{bg.desc}</p>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
                     );
-                  })}
-                </div>
-              </section>
+                  })()}
+                </section>
+
+                {/* Cozy Room Items */}
+                <section className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h3 className="text-sm font-semibold">Cozy Room Items</h3>
+                    <span className="text-xs tb-muted">
+                      {DECOR_CATALOG.filter((d) => profile.ownedDecor.includes(d.id)).length}/{DECOR_CATALOG.length}{' '}
+                      unlocked
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {DECOR_CATALOG.map((item) => {
+                      const owned = profile.ownedDecor.includes(item.id);
+                      const equipped = profile.equippedDecor.includes(item.id);
+                      const canAfford = profile.dewdrops >= item.cost;
+
+                      return (
+                        <button
+                          key={item.id}
+                          onClick={() => handleBuyOrToggleDecor(item.id)}
+                          className={`text-left tb-card border ${
+                            equipped ? 'border-[var(--tb-success)]' : 'tb-border'
+                          } rounded-xl p-3 space-y-2 hover:border-[var(--tb-primary)] transition-colors`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-lg">{item.icon}</span>
+                            {owned ? (
+                              equipped ? (
+                                <span className="px-2 py-0.5 rounded-full tint-success tb-success-text text-xs font-semibold">
+                                  In Room
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded-full tint-muted tb-muted text-xs font-medium">
+                                  Stored
+                                </span>
+                              )
+                            ) : (
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-xs font-semibold tabular-nums ${
+                                  canAfford ? 'tint-primary tb-primary-text' : 'tint-muted tb-muted'
+                                }`}
+                              >
+                                💧 {item.cost}
+                              </span>
+                            )}
+                          </div>
+                          <div>
+                            <p className="text-xs font-semibold tb-fg truncate">{item.name}</p>
+                            <p className="text-xs tb-muted leading-snug mt-0.5">{item.desc}</p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              </div>
             ) : (
               <section className="space-y-2.5">
                 <div className="flex items-center justify-between">
