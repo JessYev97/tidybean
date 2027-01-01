@@ -2,7 +2,7 @@ rules_version = '2';
 
 // Assumed Data Model:
 // - Collection profiles (ID: {profileId} == owner UID) -> fields: ownerId (string, immutable, <=128), displayName (string, <=100), xp (int, 0..10000000, non-decreasing), dewdrops (int, 0..10000000), companionId (string, 1..50), themeId (string, 1..50), ownedDecor (unique catalog IDs, <=30), equippedDecor (subset of ownedDecor, <=30), roomLastCleaned (map with only known room keys, <=8 keys), updatedAt (string, 10..40)
-// - Collection wins (ID: auto) -> fields: ownerId (string, immutable, <=128), roomId (enum of 9 room IDs), mode (enum: blitz|after|quick), durationMin (int, 0..600), xpEarned (int, 1..500), dewdropsEarned (int, 0..300), bonusLabel (string, <=160), beforeImage (string, <=260000), afterImage (string, <=260000), detectedTasks (list, <=15), clutterTags (list, <=10), summaryNote (string, <=500), createdAt (string, immutable, 10..40)
+// - Collection wins (ID: auto) -> fields: ownerId (string, immutable, <=128), roomId (enum of 9 room IDs), mode (enum: blitz|after|quick|project), durationMin (int, 0..600), xpEarned (int, 1..500), dewdropsEarned (int, 0..300), bonusLabel (string, <=160), beforeImage (string, <=260000), afterImage (string, <=260000), detectedTasks (list, <=15), clutterTags (list, <=10), summaryNote (string, <=500), createdAt (string, immutable, 10..40)
 // - Collection quests (ID: auto) -> fields: ownerId (string, immutable, <=128), title (string, 1..120), xp (int, 5..300), roomId (string, <=40), tag (string, <=60), done (bool), completedAt (string, <=40), createdAt (string, immutable, 10..40)
 // - Collection systems (ID: auto) -> fields: ownerId (string, immutable, <=128), title (string, 1..120), zone (string, 1..80), frequency (string, <=100), pattern (string, 1..500), suggestion (string, 1..500), status (enum: new|trying|solved), createdAt (string, immutable, 10..40)
 // - Collection hiddenSpots (ID: auto) -> fields: ownerId (string, immutable, <=128), roomId (enum of 9 room IDs), title (string, 1..120), note (string, <=300), photoImage (string, <=260000), status (enum: pinned|done), completedAt (string, <=40), createdAt (string, immutable, 10..40)
@@ -95,7 +95,7 @@ service cloud.firestore {
         ])
         && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
         && data.roomId in ['living', 'dining', 'kitchen', 'office', 'bedroom', 'spare', 'bathroom', 'laundry', 'general']
-        && data.mode in ['blitz', 'after', 'quick']
+        && data.mode in ['blitz', 'after', 'quick', 'project']
         && data.durationMin is int && data.durationMin >= 0 && data.durationMin <= 600
         && data.xpEarned is int && data.xpEarned >= 1 && data.xpEarned <= 500
         && data.dewdropsEarned is int && data.dewdropsEarned >= 0 && data.dewdropsEarned <= 300

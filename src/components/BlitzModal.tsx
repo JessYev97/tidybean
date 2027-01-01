@@ -42,7 +42,7 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
   return w.SpeechRecognition || w.webkitSpeechRecognition || null;
 }
 
-export type LogMode = 'blitz' | 'after' | 'quick';
+export type LogMode = 'blitz' | 'after' | 'quick' | 'project';
 
 export interface ActiveMissionContext {
   spotId?: string;
@@ -51,6 +51,15 @@ export interface ActiveMissionContext {
   bonusXp?: number;
   extraDewdrops?: number;
 }
+
+const PROJECT_STARTERS = [
+  '🍲 Making Ponche',
+  '🥘 Cooking / Baking',
+  '🎨 Art / Craft',
+  '📦 Organizing Project',
+  '🛠️ Home DIY',
+  '💻 Life Admin'
+];
 
 interface BlitzModalProps {
   isOpen: boolean;
@@ -71,6 +80,8 @@ interface BlitzModalProps {
     beforeImage: string;
     afterImage: string;
     userNote: string;
+    projectTitle?: string;
+    tidiedAsWent?: boolean;
   }) => Promise<AiBlitzAnalysis | null>;
   onSaveWin: (data: {
     mode: LogMode;
@@ -116,6 +127,8 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
   const [lockedDurationMin, setLockedDurationMin] = useState<number>(15);
   const [afterEffort, setAfterEffort] = useState<'quick' | 'solid' | 'deep'>('solid');
   const [userNote, setUserNote] = useState('');
+  const [projectTitle, setProjectTitle] = useState('');
+  const [tidiedAsWent, setTidiedAsWent] = useState(false);
   const [hiddenExtraOn, setHiddenExtraOn] = useState(false);
   const [hiddenExtraLabel, setHiddenExtraLabel] = useState('');
   const [hiddenExtraSpotId, setHiddenExtraSpotId] = useState<string | null>(null);
@@ -127,11 +140,13 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
   // Voice-to-text dictation state (Web Speech API)
   const [voiceSupported] = useState<boolean>(() => Boolean(getSpeechRecognitionCtor()));
   const [isListening, setIsListening] = useState(false);
+  const [listeningTarget, setListeningTarget] = useState<'note' | 'project'>('note');
   const [interimTranscript, setInterimTranscript] = useState('');
   const [voiceNotice, setVoiceNotice] = useState('');
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const baseNoteRef = useRef<string>('');
   const latestSpokenRef = useRef<string>('');
+  const voiceTargetRef = useRef<'note' | 'project'>('note');
 
   // Wall-clock refs so timer never freezes when phone screen locks or sleeps!
   const accumulatedMsRef = useRef<number>(0);
@@ -156,7 +171,7 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
   }, []);
 
   const toggleListening = useCallback(
-    (maxLen: number) => {
+    (maxLen: number, target: 'note' | 'project' = 'note') => {
       setVoiceNotice('');
       if (isListening) {
         stopListening();
@@ -174,8 +189,15 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
       rec.interimResults = true;
       rec.lang = typeof navigator !== 'undefined' && navigator.language ? navigator.language : 'en-US';
 
-      baseNoteRef.current = userNote.trim();
+      voiceTargetRef.current = target;
+      setListeningTarget(target);
+      baseNoteRef.current = (target === 'project' ? projectTitle : userNote).trim();
       latestSpokenRef.current = '';
+
+      const applySpoken = (val: string) => {
+        if (voiceTargetRef.current === 'project') setProjectTitle(val);
+        else setUserNote(val);
+      };
 
       rec.onresult = (event) => {
         const finalParts: string[] = [];
@@ -199,12 +221,12 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
         const finalJoined = finalParts.join(' ').trim();
         const interimJoined = interimParts.join(' ').trim();
         const prefix = baseNoteRef.current;
-        const joiner = prefix ? (/[,.!?]$/.test(prefix) ? ' ' : ', ') : '';
+        const joiner = prefix ? (voiceTargetRef.current === 'project' ? ' ' : /[,.!?]$/.test(prefix) ? ' ' : ', ') : '';
 
         if (finalJoined) {
           const combined = `${prefix}${joiner}${finalJoined}`.slice(0, maxLen);
           latestSpokenRef.current = combined;
-          setUserNote(combined);
+          applySpoken(combined);
         } else if (interimJoined) {
           latestSpokenRef.current = `${prefix}${joiner}${interimJoined}`.slice(0, maxLen);
         }
@@ -227,7 +249,7 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
 
       rec.onend = () => {
         if (latestSpokenRef.current) {
-          setUserNote(latestSpokenRef.current);
+          applySpoken(latestSpokenRef.current);
           latestSpokenRef.current = '';
         }
         recognitionRef.current = null;
@@ -245,7 +267,7 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
         setVoiceNotice('Could not start microphone — tap again or use your keyboard mic.');
       }
     },
-    [isListening, stopListening, userNote]
+    [isListening, projectTitle, stopListening, userNote]
   );
 
   const computeElapsedSeconds = useCallback(() => {
@@ -283,10 +305,12 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
       stopListening();
       setVoiceNotice('');
       setMode(initialMode);
-      setRoomId(initialRoomId || 'dining');
+      setRoomId(initialMode === 'project' ? (initialRoomId || 'general') : (initialRoomId || 'dining'));
       setAfterImg('');
       resetWallTimer();
       setAfterEffort('solid');
+      setProjectTitle('');
+      setTidiedAsWent(false);
       setAnalyzing(false);
       setSaving(false);
       setErrorMsg('');
@@ -343,8 +367,9 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
 
   if (!isOpen) return null;
 
-  const room = getRoomById(roomId);
-  const quietBonus = getQuietBonus(room, roomLastCleaned[room.id]);
+  const room = getRoomById(roomId === 'general' ? 'kitchen' : roomId);
+  const hasSelectedRoom = roomId !== 'general';
+  const quietBonus = hasSelectedRoom ? getQuietBonus(room, roomLastCleaned[room.id]) : 0;
   const hsRooms = ROOMS.filter((r) => r.group === 'horseshoe');
   const sideRooms = ROOMS.filter((r) => r.group === 'side');
   const roomPinnedSpots = pinnedSpots.filter((s) => s.status === 'pinned' && s.roomId === roomId);
@@ -380,6 +405,26 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
   };
 
   const computeBonus = (targetRoomId: string) => {
+    if (mode === 'project') {
+      const cleanName = (projectTitle.trim() || 'Personal Project').slice(0, 90);
+      if (tidiedAsWent) {
+        return {
+          bonusXp: 30,
+          extraDewdrops: 25,
+          bonusLabel: `Project: ${cleanName} · Tidied as I went! (+30 XP, +25 💧)`,
+          matchedQuestId: null,
+          completedSpotId: null
+        };
+      }
+      return {
+        bonusXp: 0,
+        extraDewdrops: 0,
+        bonusLabel: `Project: ${cleanName}`,
+        matchedQuestId: null,
+        completedSpotId: null
+      };
+    }
+
     if (missionContext) {
       const xpBonus = missionContext.bonusXp ?? 35;
       const extraDrops = missionContext.extraDewdrops ?? 30;
@@ -430,9 +475,15 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
   const runAnalysis = async () => {
     unlockCelebrationAudio();
     setErrorMsg('');
-    const effectiveNote = (latestSpokenRef.current || userNote).trim();
+    const effectiveNote = (
+      voiceTargetRef.current === 'note' && latestSpokenRef.current ? latestSpokenRef.current : userNote
+    ).trim();
+    const effectiveProjectTitle = (
+      voiceTargetRef.current === 'project' && latestSpokenRef.current ? latestSpokenRef.current : projectTitle
+    ).trim();
     if (latestSpokenRef.current) {
-      setUserNote(latestSpokenRef.current);
+      if (voiceTargetRef.current === 'project') setProjectTitle(latestSpokenRef.current);
+      else setUserNote(latestSpokenRef.current);
       latestSpokenRef.current = '';
     }
     stopListening();
@@ -457,7 +508,10 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
 
       const combinedNote = [
         effectiveNote,
-        hiddenExtraOn ? `Also tackled hidden space: ${hiddenExtraLabel.trim() || 'inside cabinets/drawers'}` : ''
+        mode === 'blitz' && hiddenExtraOn
+          ? `Also tackled hidden space: ${hiddenExtraLabel.trim() || 'inside cabinets/drawers'}`
+          : '',
+        mode === 'project' && tidiedAsWent ? 'Tidied up as I went for an aesthetic finish!' : ''
       ]
         .filter(Boolean)
         .join(' · ');
@@ -466,9 +520,11 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
         mode,
         roomId: mode === 'quick' ? 'general' : roomId,
         durationMin,
-        beforeImage: mode === 'blitz' ? beforeImg : '',
+        beforeImage: mode === 'blitz' || mode === 'project' ? beforeImg : '',
         afterImage: mode !== 'quick' ? afterImg : '',
-        userNote: combinedNote
+        userNote: combinedNote,
+        projectTitle: mode === 'project' ? effectiveProjectTitle || 'Personal Project' : undefined,
+        tidiedAsWent: mode === 'project' ? tidiedAsWent : undefined
       });
       if (!res) {
         setAnalyzing(false);
@@ -494,7 +550,7 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
         mode === 'quick' ? analysis.touchedRooms[0] || 'general' : roomId;
 
       const bonus =
-        effectiveRoomId !== 'general' || missionContext
+        mode === 'project' || effectiveRoomId !== 'general' || missionContext
           ? computeBonus(effectiveRoomId)
           : { bonusXp: 0, extraDewdrops: 0, bonusLabel: '', matchedQuestId: null, completedSpotId: null };
 
@@ -502,6 +558,17 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
 
       const totalXp = Math.min(500, analysis.baseXp + bonus.bonusXp);
       const dewdropsEarned = Math.min(300, Math.max(10, Math.round(totalXp * 0.5) + bonus.extraDewdrops));
+
+      const projectTouchedRooms =
+        mode === 'project'
+          ? tidiedAsWent && effectiveRoomId !== 'general'
+            ? [effectiveRoomId]
+            : []
+          : analysis.touchedRooms.length > 0
+          ? analysis.touchedRooms
+          : effectiveRoomId !== 'general'
+          ? [effectiveRoomId]
+          : [];
 
       await onSaveWin({
         mode,
@@ -512,16 +579,11 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
         bonusLabel: bonus.bonusLabel.slice(0, 160),
         matchedQuestId: bonus.matchedQuestId,
         completedSpotId: bonus.completedSpotId,
-        beforeImage: mode === 'blitz' ? beforeImg : '',
+        beforeImage: mode === 'blitz' || mode === 'project' ? beforeImg : '',
         afterImage: mode !== 'quick' ? afterImg : '',
         detectedTasks: analysis.detectedTasks,
         clutterTags: analysis.clutterTags,
-        touchedRooms:
-          analysis.touchedRooms.length > 0
-            ? analysis.touchedRooms
-            : effectiveRoomId !== 'general'
-            ? [effectiveRoomId]
-            : [],
+        touchedRooms: projectTouchedRooms,
         summaryNote: analysis.summaryNote
       });
       onClose();
@@ -550,6 +612,8 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
             <h2 className="text-sm font-semibold tb-fg truncate">
               {missionContext
                 ? `🗝️ ${missionContext.title}`
+                : mode === 'project'
+                ? '🎯 Tackle a Project'
                 : mode === 'blitz'
                 ? 'Before → After Blitz'
                 : mode === 'after'
@@ -559,6 +623,8 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
             <p className="text-xs tb-muted truncate">
               {missionContext
                 ? 'Secret Side Mission · Extra Dewdrops for Bean!'
+                : mode === 'project'
+                ? 'Cooking, crafts, organizing & big endeavors — with Before → After!'
                 : hasGeminiKey
                 ? 'Live Gemini Vision photo credit enabled'
                 : 'No checkboxes — show or tell Bean what you did'}
@@ -575,9 +641,10 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
 
         {/* Mode Tabs (hidden if running a dedicated Secret Side Mission) */}
         {!missionContext && (
-          <div className="px-4 pt-3 pb-2 flex gap-1.5">
+          <div className="px-4 pt-3 pb-2 grid grid-cols-4 gap-1.5">
             {([
-              { id: 'blitz', label: 'Before → After' },
+              { id: 'blitz', label: 'Blitz' },
+              { id: 'project', label: '🎯 Project' },
               { id: 'after', label: 'After-Only' },
               { id: 'quick', label: 'Brain Dump' }
             ] as const).map((m) => (
@@ -587,12 +654,17 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
                   stopListening();
                   setVoiceNotice('');
                   setMode(m.id);
+                  if (m.id === 'project') {
+                    setRoomId('general');
+                  } else if (m.id !== 'quick' && roomId === 'general') {
+                    setRoomId('dining');
+                  }
                   setStep(1);
                   setAnalysis(null);
                   resetWallTimer();
                   setErrorMsg('');
                 }}
-                className={`flex-1 py-2 px-2 rounded-xl text-xs font-semibold border transition-colors ${
+                className={`py-2 px-1.5 rounded-xl text-[11px] font-semibold border transition-colors whitespace-nowrap ${
                   mode === m.id ? 'tb-primary-bg border-transparent' : 'tb-card tb-fg tb-border'
                 }`}
               >
@@ -610,8 +682,91 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
             </div>
           )}
 
+          {/* Project Setup Card (Project Mode Step 1) */}
+          {mode === 'project' && step === 1 && (
+            <div className="tb-card border tb-border rounded-2xl p-4 space-y-3">
+              <div className="space-y-1.5">
+                <label htmlFor="project-title" className="text-xs font-semibold block">
+                  What project are you tackling?
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    id="project-title"
+                    type="text"
+                    maxLength={90}
+                    value={projectTitle}
+                    onChange={(e) => setProjectTitle(e.target.value)}
+                    placeholder="e.g., Making Ponche, baking, craft project..."
+                    className="flex-1 rounded-xl tb-bg border tb-border px-3 py-2 text-xs tb-fg focus:outline-none focus:border-[var(--tb-primary)]"
+                  />
+                  {voiceSupported && (
+                    <button
+                      type="button"
+                      onClick={() => toggleListening(90, 'project')}
+                      className={`p-2 rounded-xl border text-xs font-semibold shrink-0 transition-colors ${
+                        isListening && listeningTarget === 'project'
+                          ? 'bg-red-500 text-white border-red-500 animate-pulse'
+                          : 'tb-bg tb-fg tb-border hover:border-[var(--tb-primary)]'
+                      }`}
+                      aria-label={isListening && listeningTarget === 'project' ? 'Stop voice dictation' : 'Speak project name'}
+                      title="Speak project name"
+                    >
+                      {isListening && listeningTarget === 'project' ? (
+                        <Square className="w-4 h-4" />
+                      ) : (
+                        <Mic className="w-4 h-4" />
+                      )}
+                    </button>
+                  )}
+                </div>
+                {isListening && listeningTarget === 'project' && interimTranscript && (
+                  <p className="text-xs tb-muted italic">Listening: &ldquo;{interimTranscript}&rdquo;</p>
+                )}
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {PROJECT_STARTERS.map((starter) => (
+                    <button
+                      key={starter}
+                      type="button"
+                      onClick={() => setProjectTitle(starter.replace(/^[^\w]+/, '').trim())}
+                      className="px-2.5 py-1 rounded-lg tint-muted text-xs tb-fg hover:opacity-80"
+                    >
+                      {starter}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1.5 pt-1 border-t tb-border">
+                <p className="text-xs font-semibold tb-muted">Room (optional — great if you tidy as you go!)</p>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setRoomId('general')}
+                    className={`px-2.5 py-1 rounded-xl text-xs font-medium border transition-colors ${
+                      roomId === 'general' ? 'tb-primary-bg border-transparent' : 'tb-bg tb-fg tb-border'
+                    }`}
+                  >
+                    ✨ Any Space
+                  </button>
+                  {ROOMS.map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => setRoomId(r.id)}
+                      className={`px-2.5 py-1 rounded-xl text-xs font-medium border transition-colors ${
+                        roomId === r.id ? 'tb-primary-bg border-transparent' : 'tb-bg tb-fg tb-border'
+                      }`}
+                    >
+                      {r.icon} {r.short}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Room Selector (for standard Blitz & After-Only before Step 3) */}
-          {mode !== 'quick' && !missionContext && step !== 3 && (
+          {(mode === 'blitz' || mode === 'after') && !missionContext && step !== 3 && (
             <div className="space-y-2">
               <p className="text-xs font-semibold tb-muted">Which space are you tackling?</p>
               <div className="space-y-1.5">
@@ -649,14 +804,17 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
             </div>
           )}
 
-          {/* BLITZ STEP 1: Before Photo */}
-          {mode === 'blitz' && step === 1 && (
+          {/* BLITZ / PROJECT STEP 1: Before Photo */}
+          {(mode === 'blitz' || mode === 'project') && step === 1 && (
             <div className="tb-card border tb-border rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold">
-                  Step 1 of 2 · Snap {missionContext ? 'Close-Up Before' : '"Before"'} Photo
+                  Step 1 of 2 ·{' '}
+                  {mode === 'project'
+                    ? 'Starting Setup ("Before" Photo)'
+                    : `Snap ${missionContext ? 'Close-Up Before' : '"Before"'} Photo`}
                 </span>
-                {quietBonus > 0 && !missionContext && (
+                {mode === 'blitz' && quietBonus > 0 && !missionContext && (
                   <span className="text-xs font-semibold tb-warning-text">★ +{quietBonus} Quiet Bonus</span>
                 )}
               </div>
@@ -674,7 +832,7 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
                       }}
                       className="flex-1 py-2.5 px-4 rounded-xl tb-primary-bg text-xs font-semibold"
                     >
-                      Start Cleaning Timer →
+                      {mode === 'project' ? 'Start Project Timer →' : 'Start Cleaning Timer →'}
                     </button>
                     <button
                       onClick={() => setBeforeImg('')}
@@ -712,7 +870,9 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
                     </label>
                   </div>
                   <p className="text-[11px] tb-muted text-center">
-                    {missionContext
+                    {mode === 'project'
+                      ? 'Snap all your ingredients, supplies, or starting setup laid out!'
+                      : missionContext
                       ? 'Open the cabinet or drawer for a quick close-up!'
                       : 'Compressed privately for your Wins Gallery'}
                   </p>
@@ -730,12 +890,14 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
             </div>
           )}
 
-          {/* BLITZ STEP 2: Timer + After Photo + Hidden Spot Bonus / Pin */}
-          {mode === 'blitz' && step === 2 && (
+          {/* BLITZ / PROJECT STEP 2: Timer + After Photo + Bonus */}
+          {(mode === 'blitz' || mode === 'project') && step === 2 && (
             <div className="space-y-3.5">
               <div className="tb-card border tb-border rounded-2xl p-4 space-y-2.5 text-center">
                 <p className="text-xs font-semibold tb-muted">
-                  {missionContext
+                  {mode === 'project'
+                    ? `🎯 Project: ${projectTitle.trim() || 'Big Endeavor'}${hasSelectedRoom ? ` (${room.short})` : ''}`
+                    : missionContext
                     ? `🗝️ ${missionContext.title} (${room.short})`
                     : `Blitzing: ${room.icon} ${room.name}`}
                 </p>
@@ -821,7 +983,11 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
               )}
 
               <div className="tb-card border tb-border rounded-2xl p-4 space-y-3">
-                <span className="text-xs font-semibold block">Step 2 of 2 · Ready for the &ldquo;After&rdquo; Reveal?</span>
+                <span className="text-xs font-semibold block">
+                  {mode === 'project'
+                    ? 'Step 2 of 2 · Show Off Your Finished Project!'
+                    : 'Step 2 of 2 · Ready for the “After” Reveal?'}
+                </span>
 
                 {afterImg ? (
                   <div className="space-y-1.5">
@@ -864,13 +1030,43 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
                       </label>
                     </div>
                     <p className="text-[11px] tb-muted text-center">
-                      Unlocks the swipeable Before / After card
+                      {mode === 'project'
+                        ? 'Unlocks the swipeable Before → After reveal of your creation!'
+                        : 'Unlocks the swipeable Before / After card'}
+                    </p>
+                  </div>
+                )}
+
+                {/* Tidied As I Went Bonus (Project Mode!) */}
+                {mode === 'project' && (
+                  <div className="rounded-xl tb-bg border tb-border p-3 space-y-1">
+                    <label className="flex items-center justify-between gap-2 cursor-pointer">
+                      <span className="text-xs font-semibold inline-flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5 tb-success-text" />
+                        Tidied as I went! (aesthetic finish)
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={tidiedAsWent}
+                        onChange={(e) => setTidiedAsWent(e.target.checked)}
+                        className="accent-[var(--tb-primary)] w-4 h-4"
+                      />
+                    </label>
+                    <p className="text-xs tb-muted">
+                      {tidiedAsWent ? (
+                        <span className="tb-success-text font-medium">
+                          +30 Bonus XP &amp; +25 💧 Extra Dewdrops!
+                          {hasSelectedRoom ? ` Also refreshes ${room.short} today.` : ''}
+                        </span>
+                      ) : (
+                        'Bonus +30 XP & +25 💧 for keeping your workspace tidy while you create!'
+                      )}
                     </p>
                   </div>
                 )}
 
                 {/* Behind Closed Doors Bonus (for standard room blitzes) */}
-                {!missionContext && (
+                {mode === 'blitz' && !missionContext && (
                   <div className="rounded-xl tb-bg border tb-border p-3 space-y-2">
                     <label className="flex items-center justify-between gap-2 cursor-pointer">
                       <span className="text-xs font-semibold inline-flex items-center gap-1.5">
@@ -932,33 +1128,45 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
                     value={userNote}
                     onChange={(e) => setUserNote(e.target.value)}
                     maxLength={220}
-                    placeholder="Optional note (or tap the mic to speak)..."
+                    placeholder={
+                      mode === 'project'
+                        ? 'Optional note (e.g., chopped fruit, simmered cinnamon & piloncillo)...'
+                        : 'Optional note (or tap the mic to speak)...'
+                    }
                     className="flex-1 rounded-xl tb-bg border tb-border px-3 py-2 text-xs tb-fg focus:outline-none focus:border-[var(--tb-primary)]"
                   />
                   {voiceSupported && (
                     <button
                       type="button"
-                      onClick={() => toggleListening(220)}
+                      onClick={() => toggleListening(220, 'note')}
                       className={`p-2 rounded-xl border text-xs font-semibold shrink-0 transition-colors ${
-                        isListening
+                        isListening && listeningTarget === 'note'
                           ? 'bg-red-500 text-white border-red-500 animate-pulse'
                           : 'tb-bg tb-fg tb-border hover:border-[var(--tb-primary)]'
                       }`}
-                      aria-label={isListening ? 'Stop voice dictation' : 'Speak note'}
-                      title={isListening ? 'Stop listening' : 'Speak note'}
+                      aria-label={isListening && listeningTarget === 'note' ? 'Stop voice dictation' : 'Speak note'}
+                      title={isListening && listeningTarget === 'note' ? 'Stop listening' : 'Speak note'}
                     >
-                      {isListening ? <Square className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                      {isListening && listeningTarget === 'note' ? (
+                        <Square className="w-4 h-4" />
+                      ) : (
+                        <Mic className="w-4 h-4" />
+                      )}
                     </button>
                   )}
                 </div>
 
-                {isListening && interimTranscript && (
+                {isListening && listeningTarget === 'note' && interimTranscript && (
                   <p className="text-xs tb-muted italic">Listening: &ldquo;{interimTranscript}&rdquo;</p>
                 )}
 
                 <button
                   onClick={runAnalysis}
-                  disabled={analyzing || (!afterImg && !userNote.trim() && !interimTranscript.trim())}
+                  disabled={
+                    analyzing ||
+                    (mode === 'blitz' && !afterImg && !userNote.trim() && !interimTranscript.trim()) ||
+                    (mode === 'project' && !afterImg && !userNote.trim() && !projectTitle.trim() && !interimTranscript.trim())
+                  }
                   className="w-full py-2.5 px-4 rounded-xl tb-primary-bg text-xs font-semibold disabled:opacity-50 flex items-center justify-center gap-1.5"
                 >
                   <Sparkles className="w-4 h-4" />
@@ -967,14 +1175,16 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
               </div>
 
               {/* Spot a messy cabinet mid-blitz? Drop a pin without losing your timer! */}
-              <button
-                type="button"
-                onClick={() => onRequestPinSpot(roomId)}
-                className="w-full py-2.5 px-3 rounded-xl tb-card border border-dashed tb-border text-xs font-semibold tb-muted hover:tb-fg hover:border-[var(--tb-primary)] flex items-center justify-center gap-1.5"
-              >
-                <Pin className="w-3.5 h-3.5 tb-primary-text" />
-                <span>Spotted a messy cabinet or drawer? Pin it for later</span>
-              </button>
+              {mode === 'blitz' && (
+                <button
+                  type="button"
+                  onClick={() => onRequestPinSpot(roomId)}
+                  className="w-full py-2.5 px-3 rounded-xl tb-card border border-dashed tb-border text-xs font-semibold tb-muted hover:tb-fg hover:border-[var(--tb-primary)] flex items-center justify-center gap-1.5"
+                >
+                  <Pin className="w-3.5 h-3.5 tb-primary-text" />
+                  <span>Spotted a messy cabinet or drawer? Pin it for later</span>
+                </button>
+              )}
             </div>
           )}
 
@@ -1189,9 +1399,13 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
           {/* STEP 3: CREDIT REVIEW & SAVE */}
           {step === 3 && analysis && (
             <div className="space-y-3.5 view-enter">
-              {mode === 'blitz' && beforeImg && afterImg && (
+              {(mode === 'blitz' || mode === 'project') && beforeImg && afterImg && (
                 <div className="rounded-2xl overflow-hidden border tb-border">
-                  <BeforeAfterSlider beforeSrc={beforeImg} afterSrc={afterImg} altLabel={room.name} />
+                  <BeforeAfterSlider
+                    beforeSrc={beforeImg}
+                    afterSrc={afterImg}
+                    altLabel={mode === 'project' ? projectTitle.trim() || 'Project' : room.name}
+                  />
                 </div>
               )}
 
@@ -1226,12 +1440,14 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
                 {previewBonus.bonusLabel && (
                   <div className="p-2.5 rounded-xl tint-primary tb-primary-text text-xs font-semibold flex items-center gap-2">
                     <span>★</span>
-                    <span>Auto-claimed Bonus: {previewBonus.bonusLabel}</span>
+                    <span>
+                      {mode === 'project' ? previewBonus.bonusLabel : `Auto-claimed Bonus: ${previewBonus.bonusLabel}`}
+                    </span>
                   </div>
                 )}
 
                 <div className="pt-2 border-t tb-border flex flex-wrap items-center gap-1.5 text-xs tb-muted">
-                  <span>Trends logged:</span>
+                  <span>{mode === 'project' ? 'Project tags:' : 'Trends logged:'}</span>
                   {analysis.clutterTags.map((tag) => (
                     <span key={tag} className="px-2 py-0.5 rounded-md tint-muted">
                       #{tag}

@@ -99,9 +99,71 @@ async function callGeminiJson({ apiKey, prompt, images = [] }) {
   return JSON.parse(rawText);
 }
 
-function smartFallbackBlitz({ mode, roomId, durationMin, userNote, hasBefore, hasAfter }) {
+function smartFallbackBlitz({
+  mode,
+  roomId,
+  durationMin,
+  userNote,
+  hasBefore,
+  hasAfter,
+  projectTitle = '',
+  tidiedAsWent = false
+}) {
   const roomName = ROOM_NAMES[roomId] || 'Home Space';
   const note = (userNote || '').trim();
+
+  if (mode === 'project') {
+    const cleanTitle = (projectTitle || '').trim() || 'Personal Project';
+    const mins = Math.max(1, Math.min(240, Number(durationMin) || 30));
+    const photoBonus = hasBefore && hasAfter ? 25 : hasAfter ? 15 : 0;
+    const baseXp = Math.min(280, Math.round(45 + mins * 2.7 + photoBonus));
+
+    const detectedTasks = [`Completed project: ${cleanTitle}`];
+    if (hasBefore && hasAfter) {
+      detectedTasks.push('Captured the full Before → After transformation');
+    } else {
+      detectedTasks.push('Prepped supplies & saw a big endeavor all the way through');
+    }
+    if (tidiedAsWent) {
+      detectedTasks.push('Tidied as you went for an aesthetic finish');
+    }
+    if (note && !note.toLowerCase().startsWith('tidied up as i went')) {
+      detectedTasks.push(note.slice(0, 120));
+    }
+
+    const lower = `${cleanTitle} ${note}`.toLowerCase();
+    const projectTags = ['Big Project'];
+    if (
+      lower.includes('ponche') ||
+      lower.includes('cook') ||
+      lower.includes('bak') ||
+      lower.includes('soup') ||
+      lower.includes('meal') ||
+      lower.includes('recipe') ||
+      lower.includes('kitchen')
+    ) {
+      projectTags.push('Cooking & Baking');
+    } else if (lower.includes('art') || lower.includes('craft') || lower.includes('paint') || lower.includes('draw') || lower.includes('sew')) {
+      projectTags.push('Creative Craft');
+    } else if (lower.includes('diy') || lower.includes('build') || lower.includes('fix')) {
+      projectTags.push('Home DIY');
+    } else if (lower.includes('organiz') || lower.includes('sort')) {
+      projectTags.push('Organizing');
+    }
+    if (tidiedAsWent) projectTags.push('Tidied As I Went');
+
+    return {
+      aiMode: 'smart',
+      baseXp,
+      detectedTasks: detectedTasks.slice(0, 6),
+      clutterTags: projectTags.slice(0, 4),
+      touchedRooms: tidiedAsWent && roomId && roomId !== 'general' ? [roomId] : [],
+      summaryNote:
+        hasBefore && hasAfter
+          ? `Incredible ${mins}-minute project: ${cleanTitle}! Drag the slider to admire the before & after!`
+          : `You tackled "${cleanTitle}" (${mins}m) — huge win for Bean!`
+    };
+  }
 
   if (mode === 'quick') {
     const chunks = note
@@ -264,7 +326,9 @@ app.post('/api/analyze-blitz', requireAuth, async (req, res) => {
       durationMin = 15,
       beforeImage = '',
       afterImage = '',
-      userNote = ''
+      userNote = '',
+      projectTitle = '',
+      tidiedAsWent = false
     } = req.body || {};
 
     const headerKey = typeof req.headers['x-gemini-key'] === 'string' ? req.headers['x-gemini-key'].trim() : '';
@@ -278,12 +342,26 @@ app.post('/api/analyze-blitz', requireAuth, async (req, res) => {
         if (afterImage) images.push(afterImage);
 
         const prompt =
-          mode === 'quick'
+          mode === 'project'
+            ? `You are Bean, a warm, enthusiastic cozy companion celebrating a personal project the user just tackled: "${projectTitle || 'Personal Project'}".
+Session duration: ${durationMin} minutes. User note: "${userNote || 'none'}". Tidied as they went: ${tidiedAsWent ? 'yes' : 'no'}.
+${images.length === 2 ? 'Compare the BEFORE starting-setup photo (first image) and AFTER finished-result photo (second image).' : images.length === 1 ? 'Inspect the AFTER photo of their finished project.' : 'Celebrate their project effort based on their note and duration.'}
+Praise both the finished creation/progress and any neatness/aesthetic presentation if they tidied as they went!
+Reward big multi-step endeavors generously (e.g., 15m ~ 85-110 XP, 30m ~ 135-165 XP, 60m+ endeavor ~ 210-270 XP).
+Return ONLY valid JSON with these exact keys:
+{
+  "baseXp": integer between 45 and 280 reflecting genuine effort and duration,
+  "detectedTasks": array of 2-6 specific concrete milestones accomplished on this project,
+  "clutterTags": array of 1-3 short project category tags (e.g. "Big Project", "Cooking & Baking", "Creative Craft", "Tidied As I Went"),
+  "touchedRooms": ${tidiedAsWent && roomId !== 'general' ? `["${roomId}"]` : '[]'},
+  "summaryNote": one warm, joyful 1-sentence celebration from Bean (max 180 chars)
+}`
+            : mode === 'quick'
             ? `You are Bean, a warm, encouraging home-cleaning & daily habits referee. The user typed this quick brain-dump of what they just accomplished: "${userNote}".
 Return ONLY valid JSON with these exact keys:
 {
-  "baseXp": integer between 25 and 200 based on real effort,
-  "detectedTasks": array of 1-8 concise concrete task strings,
+  "baseXp": integer between 25 and 240 based on real effort,
+  "detectedTasks": array of 1-10 concise concrete task strings,
   "clutterTags": array of 1-3 short clutter/habit category tags (e.g. "Dishes & Mugs", "Mail & Papers", "Laundry", "Self-Care"),
   "touchedRooms": array of matching room IDs from ["living","dining","kitchen","office","bedroom","spare","bathroom","laundry"],
   "summaryNote": one warm, supportive 1-sentence cheer from Bean (max 160 chars)
@@ -306,16 +384,25 @@ Return ONLY valid JSON with these exact keys:
           aiMode: 'gemini',
           baseXp: Math.max(25, Math.min(300, Math.round(Number(ai.baseXp) || 65))),
           detectedTasks: Array.isArray(ai.detectedTasks) && ai.detectedTasks.length
-            ? ai.detectedTasks.slice(0, 8).map((s) => String(s).slice(0, 140))
-            : [`Reset and refreshed ${roomName}`],
+            ? ai.detectedTasks.slice(0, 10).map((s) => String(s).slice(0, 140))
+            : [mode === 'project' ? `Completed project: ${projectTitle || 'Personal Project'}` : `Reset and refreshed ${roomName}`],
           clutterTags: Array.isArray(ai.clutterTags) && ai.clutterTags.length
             ? ai.clutterTags.slice(0, 4).map((s) => String(s).slice(0, 40))
-            : ['Surface Clutter'],
-          touchedRooms: Array.isArray(ai.touchedRooms)
-            ? ai.touchedRooms.filter((r) => Boolean(ROOM_NAMES[r]))
-            : roomId !== 'general' ? [roomId] : [],
+            : [mode === 'project' ? 'Big Project' : 'Surface Clutter'],
+          touchedRooms:
+            mode === 'project'
+              ? tidiedAsWent && roomId !== 'general'
+                ? [roomId]
+                : []
+              : Array.isArray(ai.touchedRooms)
+              ? ai.touchedRooms.filter((r) => Boolean(ROOM_NAMES[r]))
+              : roomId !== 'general'
+              ? [roomId]
+              : [],
           summaryNote: typeof ai.summaryNote === 'string' && ai.summaryNote.trim()
             ? ai.summaryNote.trim().slice(0, 220)
+            : mode === 'project'
+            ? `Awesome job completing "${projectTitle || 'your project'}"!`
             : `Awesome work in the ${roomName}!`
         });
       } catch (aiErr) {
@@ -326,7 +413,9 @@ Return ONLY valid JSON with these exact keys:
           durationMin,
           userNote,
           hasBefore: Boolean(beforeImage),
-          hasAfter: Boolean(afterImage)
+          hasAfter: Boolean(afterImage),
+          projectTitle,
+          tidiedAsWent
         });
         return res.json({
           ...fallback,
@@ -342,7 +431,9 @@ Return ONLY valid JSON with these exact keys:
         durationMin,
         userNote,
         hasBefore: Boolean(beforeImage),
-        hasAfter: Boolean(afterImage)
+        hasAfter: Boolean(afterImage),
+        projectTitle,
+        tidiedAsWent
       })
     );
   } catch (err) {

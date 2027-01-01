@@ -80,7 +80,7 @@
         },
         "mode": {
           "type": "string",
-          "description": "Logging mode: blitz, after, or quick",
+          "description": "Logging mode: blitz, after, quick, or project",
           "maxLength": 20
         },
         "durationMin": {

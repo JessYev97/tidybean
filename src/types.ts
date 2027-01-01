@@ -15,7 +15,7 @@ export interface WinRecord {
   id: string;
   ownerId: string;
   roomId: string;
-  mode: 'blitz' | 'after' | 'quick';
+  mode: 'blitz' | 'after' | 'quick' | 'project';
   durationMin: number;
   xpEarned: number;
   dewdropsEarned: number;

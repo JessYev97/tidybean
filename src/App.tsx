@@ -104,7 +104,7 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<TabId>('home');
   const [mapView, setMapView] = useState<'horseshoe' | 'full'>('horseshoe');
-  const [galleryFilter, setGalleryFilter] = useState<'all' | 'horseshoe' | 'side'>('all');
+  const [galleryFilter, setGalleryFilter] = useState<'all' | 'horseshoe' | 'side' | 'project'>('all');
   const [beanSubTab, setBeanSubTab] = useState<'decor' | 'evolve'>('decor');
   const [previewStageIdx, setPreviewStageIdx] = useState<number | null>(null);
   const [beanSpeech, setBeanSpeech] = useState('Welcome home! Tap any room in your Horseshoe or start a quick Blitz.');
@@ -462,6 +462,8 @@ export default function App() {
     beforeImage: string;
     afterImage: string;
     userNote: string;
+    projectTitle?: string;
+    tidiedAsWent?: boolean;
   }): Promise<AiBlitzAnalysis | null> => {
     const activeUser = await ensureSignedIn();
     if (!activeUser) return null;
@@ -480,7 +482,7 @@ export default function App() {
     });
     if (!resp.ok) {
       const errBody = await resp.json().catch(() => ({}));
-      throw new Error(errBody.error || 'Could not analyze cleaning session');
+      throw new Error(errBody.error || 'Could not analyze session');
     }
     return (await resp.json()) as AiBlitzAnalysis;
   };
@@ -533,7 +535,7 @@ export default function App() {
     for (const rId of data.touchedRooms) {
       updatedRooms[rId] = now;
     }
-    if (data.roomId !== 'general') {
+    if (data.mode !== 'project' && data.roomId !== 'general') {
       updatedRooms[data.roomId] = now;
     }
 
@@ -574,21 +576,30 @@ export default function App() {
 
     const newStage = getCurrentStageIndex(nextXp);
     const roomLabel = data.roomId === 'general' ? 'Home & Daily Habits' : getRoomById(data.roomId).name;
+    const projectName = data.bonusLabel.replace(/^Project:\s*/i, '').split(' · ')[0] || 'Project';
     setBeanSpeech(data.summaryNote);
     if (newStage > prevStage) {
       triggerCelebration({
         kind: 'evolution',
         badge: '🌟',
         title: `Bean Evolved into ${EVOLUTIONS[newStage].name}!`,
-        subtitle: `${roomLabel} win pushed Bean to Stage ${EVOLUTIONS[newStage].stage}!`,
+        subtitle:
+          data.mode === 'project'
+            ? `"${projectName}" pushed Bean to Stage ${EVOLUTIONS[newStage].stage}!`
+            : `${roomLabel} win pushed Bean to Stage ${EVOLUTIONS[newStage].stage}!`,
         xp: data.xpEarned,
         dewdrops: data.dewdropsEarned
       });
     } else {
       triggerCelebration({
         kind: 'win',
-        badge: data.mode === 'quick' ? '✨' : '🎆',
-        title: data.mode === 'quick' ? 'Brain Dump Claimed!' : `${roomLabel} Complete!`,
+        badge: data.mode === 'project' ? '🎯' : data.mode === 'quick' ? '✨' : '🎆',
+        title:
+          data.mode === 'project'
+            ? `${projectName} Complete!`
+            : data.mode === 'quick'
+            ? 'Brain Dump Claimed!'
+            : `${roomLabel} Complete!`,
         subtitle: data.bonusLabel || 'Saved to your Wins Gallery!',
         xp: data.xpEarned,
         dewdrops: data.dewdropsEarned
@@ -1047,6 +1058,7 @@ export default function App() {
   const clutterFrequency = useMemo(() => {
     const counts: Record<string, number> = {};
     for (const w of wins) {
+      if (w.mode === 'project') continue;
       for (const tag of w.clutterTags || []) {
         counts[tag] = (counts[tag] || 0) + 1;
       }
@@ -1062,8 +1074,9 @@ export default function App() {
 
   const filteredWins = useMemo(() => {
     if (galleryFilter === 'all') return wins;
+    if (galleryFilter === 'project') return wins.filter((w) => w.mode === 'project');
     return wins.filter((w) => {
-      if (w.roomId === 'general') return false;
+      if (w.mode === 'project' || w.roomId === 'general') return false;
       return getRoomById(w.roomId).group === galleryFilter;
     });
   }, [wins, galleryFilter]);
@@ -1219,20 +1232,30 @@ export default function App() {
                 <p className="text-xs tb-fg leading-relaxed pt-0.5">{beanSpeech}</p>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <div className="space-y-2 pt-1">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <button
+                    onClick={() => setLogModal({ open: true, mode: 'blitz', roomId: 'dining' })}
+                    className="py-2.5 px-3 rounded-xl tb-primary-bg text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform"
+                  >
+                    <Camera className="w-4 h-4" />
+                    <span>Start a Blitz</span>
+                  </button>
+                  <button
+                    onClick={() => setLogModal({ open: true, mode: 'quick', roomId: 'general' })}
+                    className="py-2.5 px-3 rounded-xl tb-bg border tb-border tb-fg text-xs font-semibold flex items-center justify-center gap-1.5 hover:border-[var(--tb-primary)] active:scale-[0.98] transition-transform"
+                  >
+                    <Sparkles className="w-4 h-4 tb-primary-text" />
+                    <span>Quick Brain-Dump</span>
+                  </button>
+                </div>
                 <button
-                  onClick={() => setLogModal({ open: true, mode: 'blitz', roomId: 'dining' })}
-                  className="py-2.5 px-3 rounded-xl tb-primary-bg text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform"
+                  onClick={() => setLogModal({ open: true, mode: 'project', roomId: 'general' })}
+                  className="w-full py-2.5 px-3 rounded-xl tint-primary border border-[var(--tb-primary)]/30 tb-primary-text text-xs font-semibold flex items-center justify-center gap-2 hover:opacity-90 active:scale-[0.98] transition-all"
                 >
-                  <Camera className="w-4 h-4" />
-                  <span>Start a Blitz</span>
-                </button>
-                <button
-                  onClick={() => setLogModal({ open: true, mode: 'quick', roomId: 'general' })}
-                  className="py-2.5 px-3 rounded-xl tb-bg border tb-border tb-fg text-xs font-semibold flex items-center justify-center gap-1.5 hover:border-[var(--tb-primary)] active:scale-[0.98] transition-transform"
-                >
-                  <Sparkles className="w-4 h-4 tb-primary-text" />
-                  <span>Quick Brain-Dump</span>
+                  <span>🎯</span>
+                  <span>Tackle a Project</span>
+                  <span className="text-[11px] font-medium opacity-80">· Cooking, crafts &amp; endeavors</span>
                 </button>
               </div>
             </section>
@@ -1579,6 +1602,7 @@ export default function App() {
             <div className="flex gap-2 overflow-x-auto no-scrollbar pb-1">
               {([
                 { id: 'all', label: `All Wins (${wins.length})` },
+                { id: 'project', label: `🎯 Projects (${wins.filter((w) => w.mode === 'project').length})` },
                 { id: 'horseshoe', label: 'The Horseshoe' },
                 { id: 'side', label: 'Tucked-Away' }
               ] as const).map((f) => (
@@ -1596,32 +1620,47 @@ export default function App() {
 
             {filteredWins.length === 0 ? (
               <div className="tb-card border tb-border rounded-2xl p-6 text-center space-y-2.5">
-                <p className="text-sm font-semibold">Your Wins Gallery is ready!</p>
+                <p className="text-sm font-semibold">
+                  {galleryFilter === 'project' ? 'No projects logged yet!' : 'Your Wins Gallery is ready!'}
+                </p>
                 <p className="text-xs tb-muted leading-relaxed">
-                  Snap a Before &amp; After photo (or drop a quick brain-dump) to save your first cleaning transformation here.
+                  {galleryFilter === 'project'
+                    ? 'Snap your ingredients or supplies before you start, then show off the finished creation with the swipe slider!'
+                    : 'Snap a Before & After photo (or drop a quick brain-dump) to save your first transformation here.'}
                 </p>
                 <button
-                  onClick={() => setLogModal({ open: true, mode: 'blitz', roomId: 'dining' })}
+                  onClick={() =>
+                    setLogModal({
+                      open: true,
+                      mode: galleryFilter === 'project' ? 'project' : 'blitz',
+                      roomId: galleryFilter === 'project' ? 'general' : 'dining'
+                    })
+                  }
                   className="mt-1 px-4 py-2.5 rounded-xl tb-primary-bg text-xs font-semibold inline-flex items-center gap-1.5"
                 >
                   <Camera className="w-4 h-4" />
-                  Log Your First Blitz
+                  {galleryFilter === 'project' ? 'Tackle Your First Project' : 'Log Your First Blitz'}
                 </button>
               </div>
             ) : (
               filteredWins.map((w) => {
+                const isProject = w.mode === 'project';
                 const room = w.roomId === 'general' ? null : getRoomById(w.roomId);
+                const projectHeading = isProject
+                  ? w.bonusLabel.replace(/^Project:\s*/i, '').split(' · ')[0] || 'Personal Project'
+                  : '';
                 return (
                   <article key={w.id} className="tb-card border tb-border rounded-2xl overflow-hidden shadow-sm">
                     <div className="px-4 py-3 flex items-center justify-between gap-2 border-b tb-border">
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="text-base">{room ? room.icon : '✨'}</span>
+                        <span className="text-base">{isProject ? '🎯' : room ? room.icon : '✨'}</span>
                         <div className="min-w-0">
                           <h3 className="text-xs font-semibold truncate">
-                            {room ? room.name : 'Quick Brain-Dump'}
+                            {isProject ? projectHeading : room ? room.name : 'Quick Brain-Dump'}
                           </h3>
                           <p className="text-xs tb-muted">
                             {formatWinDate(w.createdAt)} · {w.durationMin}m
+                            {isProject && room ? ` · ${room.short}` : ''}
                           </p>
                         </div>
                       </div>
@@ -1643,13 +1682,17 @@ export default function App() {
                       <BeforeAfterSlider
                         beforeSrc={w.beforeImage}
                         afterSrc={w.afterImage}
-                        altLabel={room ? room.name : 'Home win'}
+                        altLabel={isProject ? projectHeading : room ? room.name : 'Home win'}
                       />
                     ) : w.afterImage ? (
                       <div className="aspect-[16/10] w-full tb-bg relative">
-                        <img src={w.afterImage} alt="Cleaned space" className="w-full h-full object-cover block" />
+                        <img
+                          src={w.afterImage}
+                          alt={isProject ? projectHeading : 'Cleaned space'}
+                          className="w-full h-full object-cover block"
+                        />
                         <span className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-md bg-black/60 text-white text-xs font-semibold">
-                          After-Only Win
+                          {isProject ? 'Project Finish 🎯' : 'After-Only Win'}
                         </span>
                       </div>
                     ) : null}
