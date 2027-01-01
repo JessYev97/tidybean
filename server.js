@@ -105,10 +105,16 @@ function smartFallbackBlitz({ mode, roomId, durationMin, userNote, hasBefore, ha
 
   if (mode === 'quick') {
     const chunks = note
-      .split(/,| and |;|\n/i)
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .slice(0, 10);
+      .split(/,|;|\n|\.\s+|\s+and then\s+|\s+and also\s+|\s+then\s+|\s+plus\s+|\s+also\s+|\s+and\s+/i)
+      .map((s) =>
+        s
+          .trim()
+          .replace(/^(i\s+also\s+|i\s+just\s+|i\s+|we\s+|so\s+|um+\s+|uh+\s+)/i, '')
+          .replace(/[.!?]+$/, '')
+          .trim()
+      )
+      .filter((s) => s.length >= 2)
+      .slice(0, 12);
 
     const detectedTasks = chunks.length
       ? chunks.map((c) => c.charAt(0).toUpperCase() + c.slice(1))
@@ -116,28 +122,40 @@ function smartFallbackBlitz({ mode, roomId, durationMin, userNote, hasBefore, ha
 
     const lower = note.toLowerCase();
     const touchedRooms = [];
-    if (lower.includes('living') || lower.includes('couch') || lower.includes('tv')) touchedRooms.push('living');
+    if (lower.includes('living') || lower.includes('couch') || lower.includes('tv') || lower.includes('coffee table')) touchedRooms.push('living');
     if (lower.includes('dining') || lower.includes('table')) touchedRooms.push('dining');
-    if (lower.includes('kitchen') || lower.includes('dish') || lower.includes('sink') || lower.includes('counter')) touchedRooms.push('kitchen');
+    if (
+      lower.includes('kitchen') ||
+      lower.includes('dish') ||
+      lower.includes('sink') ||
+      lower.includes('counter') ||
+      lower.includes('stove') ||
+      lower.includes('fridge') ||
+      lower.includes('microwave') ||
+      lower.includes('cabinet') ||
+      lower.includes('pantry')
+    ) touchedRooms.push('kitchen');
     if (lower.includes('office') || lower.includes('desk')) touchedRooms.push('office');
-    if (lower.includes('bed') || lower.includes('dresser')) touchedRooms.push('bedroom');
+    if (lower.includes('bed') || lower.includes('dresser') || lower.includes('nightstand')) touchedRooms.push('bedroom');
     if (lower.includes('spare')) touchedRooms.push('spare');
-    if (lower.includes('bath') || lower.includes('mirror') || lower.includes('toilet')) touchedRooms.push('bathroom');
+    if (lower.includes('bath') || lower.includes('mirror') || lower.includes('toilet') || lower.includes('shower') || lower.includes('vanity')) touchedRooms.push('bathroom');
     if (lower.includes('laundry') || lower.includes('fold') || lower.includes('washer') || lower.includes('dryer')) touchedRooms.push('laundry');
 
     const clutterTags = [];
     if (lower.includes('dish') || lower.includes('mug') || lower.includes('sink')) clutterTags.push('Dishes & Mugs');
+    if (lower.includes('stove') || lower.includes('counter') || lower.includes('sanitize') || lower.includes('wipe') || lower.includes('scrub')) clutterTags.push('Deep Surface Sanitize');
     if (lower.includes('mail') || lower.includes('paper') || lower.includes('desk')) clutterTags.push('Mail & Papers');
     if (lower.includes('laundry') || lower.includes('fold') || lower.includes('clothes')) clutterTags.push('Laundry & Clothes');
     if (lower.includes('trash') || lower.includes('box') || lower.includes('package')) clutterTags.push('Trash & Packaging');
+    if (lower.includes('sweep') || lower.includes('mop') || lower.includes('vacuum') || lower.includes('floor')) clutterTags.push('Floors & Dust');
     if (clutterTags.length === 0) clutterTags.push('Daily Maintenance');
 
-    const baseXp = Math.min(180, Math.max(25, detectedTasks.length * 22));
+    const baseXp = Math.min(240, Math.max(25, detectedTasks.length * 24));
     return {
       aiMode: 'smart',
       baseXp,
       detectedTasks,
-      clutterTags,
+      clutterTags: clutterTags.slice(0, 6),
       touchedRooms,
       summaryNote: `Awesome momentum! Credited ${detectedTasks.length} ${detectedTasks.length === 1 ? 'win' : 'wins'} without touching a single checkbox.`
     };

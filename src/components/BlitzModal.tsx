@@ -1,9 +1,45 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Camera, KeyRound, Pause, Pin, Play, Sparkles, X } from 'lucide-react';
+import { Camera, KeyRound, Mic, Pause, Pin, Play, Sparkles, Square, X } from 'lucide-react';
 import { getQuietBonus, getRoomById, ROOMS } from '../data/homeConfig';
 import { compressImageFile } from '../utils/imageCompress';
 import { BeforeAfterSlider } from './BeforeAfterSlider';
 import type { AiBlitzAnalysis, HiddenSpotRecord, QuestRecord } from '../types';
+
+interface SpeechRecognitionResultItem {
+  isFinal: boolean;
+  0: { transcript: string };
+}
+
+interface SpeechRecognitionEventLike {
+  results: ArrayLike<SpeechRecognitionResultItem>;
+}
+
+interface SpeechRecognitionErrorEventLike {
+  error: string;
+}
+
+interface SpeechRecognitionInstance {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+  abort: () => void;
+}
+
+type SpeechRecognitionCtor = new () => SpeechRecognitionInstance;
+
+function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
+  if (typeof window === 'undefined') return null;
+  const w = window as unknown as {
+    SpeechRecognition?: SpeechRecognitionCtor;
+    webkitSpeechRecognition?: SpeechRecognitionCtor;
+  };
+  return w.SpeechRecognition || w.webkitSpeechRecognition || null;
+}
 
 export type LogMode = 'blitz' | 'after' | 'quick';
 
@@ -85,9 +121,129 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
   const [errorMsg, setErrorMsg] = useState('');
   const [analysis, setAnalysis] = useState<AiBlitzAnalysis | null>(null);
 
+  // Voice-to-text dictation state (Web Speech API)
+  const [voiceSupported] = useState<boolean>(() => Boolean(getSpeechRecognitionCtor()));
+  const [isListening, setIsListening] = useState(false);
+  const [interimTranscript, setInterimTranscript] = useState('');
+  const [voiceNotice, setVoiceNotice] = useState('');
+  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const baseNoteRef = useRef<string>('');
+  const latestSpokenRef = useRef<string>('');
+
   // Wall-clock refs so timer never freezes when phone screen locks or sleeps!
   const accumulatedMsRef = useRef<number>(0);
   const startedAtMsRef = useRef<number | null>(null);
+
+  const stopListening = useCallback(() => {
+    const rec = recognitionRef.current;
+    if (rec) {
+      recognitionRef.current = null;
+      try {
+        rec.stop();
+      } catch {
+        try {
+          rec.abort();
+        } catch {
+          // ignore
+        }
+      }
+    }
+    setIsListening(false);
+    setInterimTranscript('');
+  }, []);
+
+  const toggleListening = useCallback(
+    (maxLen: number) => {
+      setVoiceNotice('');
+      if (isListening) {
+        stopListening();
+        return;
+      }
+
+      const Ctor = getSpeechRecognitionCtor();
+      if (!Ctor) {
+        setVoiceNotice('Voice dictation is not supported in this browser — try your phone keyboard mic!');
+        return;
+      }
+
+      const rec = new Ctor();
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.lang = typeof navigator !== 'undefined' && navigator.language ? navigator.language : 'en-US';
+
+      baseNoteRef.current = userNote.trim();
+      latestSpokenRef.current = '';
+
+      rec.onresult = (event) => {
+        const finalParts: string[] = [];
+        const interimParts: string[] = [];
+        let lastFinal = '';
+
+        for (let i = 0; i < event.results.length; i += 1) {
+          const res = event.results[i];
+          const text = (res?.[0]?.transcript || '').trim();
+          if (!text) continue;
+          if (res.isFinal) {
+            if (text.toLowerCase() !== lastFinal.toLowerCase()) {
+              finalParts.push(text);
+              lastFinal = text;
+            }
+          } else {
+            interimParts.push(text);
+          }
+        }
+
+        const finalJoined = finalParts.join(' ').trim();
+        const interimJoined = interimParts.join(' ').trim();
+        const prefix = baseNoteRef.current;
+        const joiner = prefix ? (/[,.!?]$/.test(prefix) ? ' ' : ', ') : '';
+
+        if (finalJoined) {
+          const combined = `${prefix}${joiner}${finalJoined}`.slice(0, maxLen);
+          latestSpokenRef.current = combined;
+          setUserNote(combined);
+        } else if (interimJoined) {
+          latestSpokenRef.current = `${prefix}${joiner}${interimJoined}`.slice(0, maxLen);
+        }
+        setInterimTranscript(interimJoined);
+      };
+
+      rec.onerror = (event) => {
+        const code = event?.error || '';
+        if (code === 'not-allowed' || code === 'service-not-allowed') {
+          setVoiceNotice('Microphone access was blocked. Allow mic permission in browser settings, or use your keyboard mic!');
+        } else if (code === 'no-speech') {
+          setVoiceNotice('Didn’t catch any speech — tap the mic whenever you’re ready to talk.');
+        } else if (code !== 'aborted') {
+          setVoiceNotice('Voice dictation paused — tap the mic to keep speaking!');
+        }
+        recognitionRef.current = null;
+        setIsListening(false);
+        setInterimTranscript('');
+      };
+
+      rec.onend = () => {
+        if (latestSpokenRef.current) {
+          setUserNote(latestSpokenRef.current);
+          latestSpokenRef.current = '';
+        }
+        recognitionRef.current = null;
+        setIsListening(false);
+        setInterimTranscript('');
+      };
+
+      recognitionRef.current = rec;
+      try {
+        rec.start();
+        setIsListening(true);
+      } catch {
+        recognitionRef.current = null;
+        setIsListening(false);
+        setVoiceNotice('Could not start microphone — tap again or use your keyboard mic.');
+      }
+    },
+    [isListening, stopListening, userNote]
+  );
 
   const computeElapsedSeconds = useCallback(() => {
     const runningMs = startedAtMsRef.current !== null ? Date.now() - startedAtMsRef.current : 0;
@@ -121,6 +277,8 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
+      stopListening();
+      setVoiceNotice('');
       setMode(initialMode);
       setRoomId(initialRoomId || 'dining');
       setAfterImg('');
@@ -152,8 +310,16 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
         setHiddenExtraLabel('');
         setHiddenExtraSpotId(null);
       }
+    } else {
+      stopListening();
     }
-  }, [isOpen, initialMode, initialRoomId, missionContext, resetWallTimer, startWallTimer]);
+  }, [isOpen, initialMode, initialRoomId, missionContext, resetWallTimer, startWallTimer, stopListening]);
+
+  useEffect(() => {
+    return () => {
+      stopListening();
+    };
+  }, [stopListening]);
 
   useEffect(() => {
     if (!timerRunning) return;
@@ -259,6 +425,12 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
 
   const runAnalysis = async () => {
     setErrorMsg('');
+    const effectiveNote = (latestSpokenRef.current || userNote).trim();
+    if (latestSpokenRef.current) {
+      setUserNote(latestSpokenRef.current);
+      latestSpokenRef.current = '';
+    }
+    stopListening();
     pauseWallTimer();
     const finalElapsedSec = computeElapsedSeconds();
     setAnalyzing(true);
@@ -279,7 +451,7 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
       setLockedDurationMin(durationMin);
 
       const combinedNote = [
-        userNote.trim(),
+        effectiveNote,
         hiddenExtraOn ? `Also tackled hidden space: ${hiddenExtraLabel.trim() || 'inside cabinets/drawers'}` : ''
       ]
         .filter(Boolean)
@@ -405,6 +577,8 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
               <button
                 key={m.id}
                 onClick={() => {
+                  stopListening();
+                  setVoiceNotice('');
                   setMode(m.id);
                   setStep(1);
                   setAnalysis(null);
@@ -704,18 +878,39 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
                   </div>
                 )}
 
-                <input
-                  type="text"
-                  value={userNote}
-                  onChange={(e) => setUserNote(e.target.value)}
-                  maxLength={220}
-                  placeholder="Optional note (e.g., cleared mail, loaded dishwasher)..."
-                  className="w-full rounded-xl tb-bg border tb-border px-3 py-2 text-xs tb-fg focus:outline-none focus:border-[var(--tb-primary)]"
-                />
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={userNote}
+                    onChange={(e) => setUserNote(e.target.value)}
+                    maxLength={220}
+                    placeholder="Optional note (or tap the mic to speak)..."
+                    className="flex-1 rounded-xl tb-bg border tb-border px-3 py-2 text-xs tb-fg focus:outline-none focus:border-[var(--tb-primary)]"
+                  />
+                  {voiceSupported && (
+                    <button
+                      type="button"
+                      onClick={() => toggleListening(220)}
+                      className={`p-2 rounded-xl border text-xs font-semibold shrink-0 transition-colors ${
+                        isListening
+                          ? 'bg-red-500 text-white border-red-500 animate-pulse'
+                          : 'tb-bg tb-fg tb-border hover:border-[var(--tb-primary)]'
+                      }`}
+                      aria-label={isListening ? 'Stop voice dictation' : 'Speak note'}
+                      title={isListening ? 'Stop listening' : 'Speak note'}
+                    >
+                      {isListening ? <Square className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                    </button>
+                  )}
+                </div>
+
+                {isListening && interimTranscript && (
+                  <p className="text-xs tb-muted italic">Listening: &ldquo;{interimTranscript}&rdquo;</p>
+                )}
 
                 <button
                   onClick={runAnalysis}
-                  disabled={analyzing || (!afterImg && !userNote.trim())}
+                  disabled={analyzing || (!afterImg && !userNote.trim() && !interimTranscript.trim())}
                   className="w-full py-2.5 px-4 rounded-xl tb-primary-bg text-xs font-semibold disabled:opacity-50 flex items-center justify-center gap-1.5"
                 >
                   <Sparkles className="w-4 h-4" />
@@ -778,14 +973,35 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
                 </div>
               </div>
 
-              <input
-                type="text"
-                value={userNote}
-                onChange={(e) => setUserNote(e.target.value)}
-                maxLength={220}
-                placeholder="Optional note about what you tackled..."
-                className="w-full rounded-xl tb-bg border tb-border px-3 py-2 text-xs tb-fg focus:outline-none focus:border-[var(--tb-primary)]"
-              />
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="text"
+                  value={userNote}
+                  onChange={(e) => setUserNote(e.target.value)}
+                  maxLength={220}
+                  placeholder="Optional note (or tap the mic to speak)..."
+                  className="flex-1 rounded-xl tb-bg border tb-border px-3 py-2 text-xs tb-fg focus:outline-none focus:border-[var(--tb-primary)]"
+                />
+                {voiceSupported && (
+                  <button
+                    type="button"
+                    onClick={() => toggleListening(220)}
+                    className={`p-2 rounded-xl border text-xs font-semibold shrink-0 transition-colors ${
+                      isListening
+                        ? 'bg-red-500 text-white border-red-500 animate-pulse'
+                        : 'tb-bg tb-fg tb-border hover:border-[var(--tb-primary)]'
+                    }`}
+                    aria-label={isListening ? 'Stop voice dictation' : 'Speak note'}
+                    title={isListening ? 'Stop listening' : 'Speak note'}
+                  >
+                    {isListening ? <Square className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                  </button>
+                )}
+              </div>
+
+              {isListening && interimTranscript && (
+                <p className="text-xs tb-muted italic">Listening: &ldquo;{interimTranscript}&rdquo;</p>
+              )}
 
               <button
                 onClick={runAnalysis}
@@ -800,16 +1016,75 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
           {/* QUICK BRAIN-DUMP MODE */}
           {mode === 'quick' && step !== 3 && (
             <div className="tb-card border tb-border rounded-2xl p-4 space-y-3">
-              <label htmlFor="quick-dump" className="text-xs font-semibold block">
-                Tell Bean what you just did (great for invisible habits!)
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="quick-dump" className="text-xs font-semibold block">
+                  Speak or type what you just did
+                </label>
+                {userNote && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      stopListening();
+                      setUserNote('');
+                      latestSpokenRef.current = '';
+                    }}
+                    className="text-xs tb-muted hover:tb-fg underline"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+
+              {voiceSupported ? (
+                <button
+                  type="button"
+                  onClick={() => toggleListening(1000)}
+                  className={`w-full py-3 px-4 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 transition-all ${
+                    isListening
+                      ? 'bg-red-500/15 border-red-500 text-red-600 dark:text-red-400'
+                      : 'tb-bg tb-fg tb-border hover:border-[var(--tb-primary)]'
+                  }`}
+                >
+                  {isListening ? (
+                    <>
+                      <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" />
+                      <Square className="w-3.5 h-3.5 fill-current" />
+                      <span>Listening… Tap to Stop</span>
+                    </>
+                  ) : (
+                    <>
+                      <Mic className="w-4 h-4 tb-primary-text" />
+                      <span>{userNote.trim() ? 'Tap to Keep Speaking (Adds More)' : 'Tap to Speak Your Brain Dump'}</span>
+                    </>
+                  )}
+                </button>
+              ) : (
+                <p className="text-xs tb-muted">
+                  Tip: Tap the box below and use your phone keyboard&apos;s microphone to dictate!
+                </p>
+              )}
+
+              {voiceNotice && (
+                <p className="text-xs tb-warning-text px-2.5 py-1.5 rounded-lg tint-warning">
+                  {voiceNotice}
+                </p>
+              )}
+
+              {isListening && (
+                <div className="px-3 py-2 rounded-xl tint-primary text-xs tb-primary-text">
+                  {interimTranscript
+                    ? `Hearing: "${interimTranscript}"`
+                    : 'Speak naturally — e.g. "I wiped the counters, scrubbed the stove, and emptied the dishwasher..."'}
+                </div>
+              )}
+
               <textarea
                 id="quick-dump"
                 rows={4}
-                maxLength={400}
+                maxLength={1000}
                 value={userNote}
                 onChange={(e) => setUserNote(e.target.value)}
-                placeholder="e.g., Emptied dishwasher, cleared dining corner mail, folded towels, took vitamins..."
+                placeholder="Just talk or type freely — e.g., Scrubbed the stove, emptied dishwasher, wiped all the counters, took out trash..."
                 className="w-full rounded-xl tb-bg border tb-border p-3 text-xs tb-fg focus:outline-none focus:border-[var(--tb-primary)]"
               />
               <div className="flex flex-wrap gap-1.5">
@@ -820,7 +1095,10 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
                   <button
                     key={sample}
                     type="button"
-                    onClick={() => setUserNote(sample)}
+                    onClick={() => {
+                      stopListening();
+                      setUserNote(sample);
+                    }}
                     className="px-2.5 py-1 rounded-lg tint-muted text-xs tb-fg hover:opacity-80 text-left"
                   >
                     {sample}
@@ -829,7 +1107,7 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
               </div>
               <button
                 onClick={runAnalysis}
-                disabled={analyzing || !userNote.trim()}
+                disabled={analyzing || (!userNote.trim() && !interimTranscript.trim())}
                 className="w-full py-2.5 px-4 rounded-xl tb-primary-bg text-xs font-semibold disabled:opacity-50"
               >
                 {analyzing ? 'Breaking down your wins...' : 'Calculate My Credit ✨'}
