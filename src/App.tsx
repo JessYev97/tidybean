@@ -42,6 +42,7 @@ import {
   EVOLUTIONS,
   formatQuietLabel,
   getCurrentStageIndex,
+  getDaysSince,
   getQuietBonus,
   getRoomById,
   getRoomStatus,
@@ -151,6 +152,20 @@ export default function App() {
       return saved === null ? true : saved !== 'false';
     } catch {
       return true;
+    }
+  });
+
+  const todayDateKey = (() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  })();
+
+  const [dismissedCheckins, setDismissedCheckins] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem(`tidybean_checkin_dismissed_${todayDateKey}`);
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
     }
   });
 
@@ -1002,6 +1017,65 @@ export default function App() {
     }
   };
 
+  const handleDismissCheckin = (roomId: string) => {
+    setDismissedCheckins((prev) => {
+      const next = prev.includes(roomId) ? prev : [...prev, roomId];
+      try {
+        window.localStorage.setItem(`tidybean_checkin_dismissed_${todayDateKey}`, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const handleMaintainRoom = async (roomId: string) => {
+    unlockCelebrationAudio();
+    const activeUser = await ensureSignedIn();
+    if (!activeUser) return;
+
+    const room = getRoomById(roomId);
+    const now = new Date().toISOString();
+    const prevStage = getCurrentStageIndex(profile.xp);
+    const xpGain = 20;
+    const dropGain = 10;
+    const nextXp = profile.xp + xpGain;
+    const updatedRooms = { ...profile.roomLastCleaned, [room.id]: now };
+
+    try {
+      await updateDoc(doc(db, 'profiles', activeUser.uid), {
+        xp: nextXp,
+        dewdrops: profile.dewdrops + dropGain,
+        roomLastCleaned: updatedRooms,
+        updatedAt: now
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `profiles/${activeUser.uid}`);
+    }
+
+    const newStage = getCurrentStageIndex(nextXp);
+    setBeanSpeech(`Love that! Keeping the ${room.short} spotless from yesterday is a huge win!`);
+    if (newStage > prevStage) {
+      triggerCelebration({
+        kind: 'evolution',
+        badge: '🌟',
+        title: `Bean Evolved into ${EVOLUTIONS[newStage].name}!`,
+        subtitle: `Maintaining ${room.short} unlocked Stage ${EVOLUTIONS[newStage].stage}!`,
+        xp: xpGain,
+        dewdrops: dropGain
+      });
+    } else {
+      triggerCelebration({
+        kind: 'mini',
+        badge: '✨',
+        title: `${room.short} Maintained!`,
+        subtitle: 'Still sparkling from yesterday — marked Fresh today!',
+        xp: xpGain,
+        dewdrops: dropGain
+      });
+    }
+  };
+
   // Derived metrics
   const horseshoeRooms = useMemo(() => ROOMS.filter((r) => r.group === 'horseshoe'), []);
   const sideRooms = useMemo(() => ROOMS.filter((r) => r.group === 'side'), []);
@@ -1011,6 +1085,9 @@ export default function App() {
   const freshSideCount = sideRooms.filter(
     (r) => getRoomStatus(r, profile.roomLastCleaned[r.id]) === 'fresh'
   ).length;
+  const yesterdayCheckinRooms = horseshoeRooms.filter(
+    (r) => getDaysSince(profile.roomLastCleaned[r.id]) === 1 && !dismissedCheckins.includes(r.id)
+  );
 
   // Shuffleable Secret Side Mission deck (user's pinned hidden spots + curated cozy prompts)
   const activePinnedSpots = useMemo(
@@ -1308,6 +1385,53 @@ export default function App() {
                 </span>
                 <span>Resets daily at midnight</span>
               </div>
+
+              {yesterdayCheckinRooms.length > 0 && (
+                <div className="pt-2.5 border-t tb-border space-y-2">
+                  <p className="text-xs font-semibold tb-primary-text">
+                    ✨ Quick Check-In · Still clean from yesterday?
+                  </p>
+                  {yesterdayCheckinRooms.map((r) => (
+                    <div
+                      key={r.id}
+                      className="rounded-xl tb-bg border tb-border p-3 space-y-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs tb-fg">
+                          <span className="mr-1">{r.icon}</span>
+                          <strong>{r.short}</strong> was cleaned yesterday — still sparkling today?
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => handleDismissCheckin(r.id)}
+                          className="text-xs tb-muted hover:tb-fg shrink-0 px-1"
+                          aria-label={`Dismiss ${r.short} check-in for today`}
+                          title="Skip for today"
+                        >
+                          Later
+                        </button>
+                      </div>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleMaintainRoom(r.id)}
+                          className="flex-1 py-2 px-3 rounded-xl tint-success tb-success-text text-xs font-semibold inline-flex items-center justify-center gap-1 hover:opacity-90"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Yes, Still Clean! (+20 XP · +10 💧)</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setLogModal({ open: true, mode: 'blitz', roomId: r.id })}
+                          className="py-2 px-3 rounded-xl tb-card border tb-border tb-fg text-xs font-semibold hover:border-[var(--tb-primary)]"
+                        >
+                          Blitz
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </section>
 
             {/* Tucked-Away Side Rooms (Quiet Bonus — No Schedules!) */}

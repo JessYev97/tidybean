@@ -1,5 +1,5 @@
 import React from 'react';
-import { getQuietBonus, getRoomById, getRoomStatus, type RoomDef } from '../data/homeConfig';
+import { getDaysSince, getQuietBonus, getRoomById, getRoomStatus, type RoomDef } from '../data/homeConfig';
 
 interface HomeFloorPlanProps {
   mapView: 'horseshoe' | 'full';
@@ -13,18 +13,23 @@ export const HomeFloorPlan: React.FC<HomeFloorPlanProps> = ({
   onSelectRoom
 }) => {
   const fillFor = (r: RoomDef, isHs: boolean) => {
-    const status = getRoomStatus(r, roomLastCleaned[r.id]);
+    const lastIso = roomLastCleaned[r.id];
+    const status = getRoomStatus(r, lastIso);
+    const days = getDaysSince(lastIso);
     if (status === 'fresh') {
       return isHs
         ? 'color-mix(in srgb, var(--tb-success) 20%, var(--tb-card))'
         : 'color-mix(in srgb, var(--tb-success) 13%, var(--tb-card))';
+    }
+    if (isHs && days === 1) {
+      return 'color-mix(in srgb, var(--tb-primary) 13%, var(--tb-card))';
     }
     if (status === 'unlogged') {
       return isHs
         ? 'color-mix(in srgb, var(--tb-primary) 9%, var(--tb-card))'
         : 'color-mix(in srgb, var(--tb-muted) 7%, var(--tb-card))';
     }
-    if (getQuietBonus(r, roomLastCleaned[r.id]) > 0) {
+    if (getQuietBonus(r, lastIso) > 0) {
       return 'color-mix(in srgb, var(--tb-warning) 18%, var(--tb-card))';
     }
     return isHs
@@ -33,10 +38,13 @@ export const HomeFloorPlan: React.FC<HomeFloorPlanProps> = ({
   };
 
   const strokeFor = (r: RoomDef, isHs: boolean) => {
-    const status = getRoomStatus(r, roomLastCleaned[r.id]);
+    const lastIso = roomLastCleaned[r.id];
+    const status = getRoomStatus(r, lastIso);
+    const days = getDaysSince(lastIso);
     if (status === 'fresh') return 'var(--tb-success)';
+    if (isHs && days === 1) return 'var(--tb-primary)';
     if (status === 'unlogged') return isHs ? 'var(--tb-primary)' : 'var(--tb-border)';
-    if (getQuietBonus(r, roomLastCleaned[r.id]) > 0 || isHs) return 'var(--tb-warning)';
+    if (getQuietBonus(r, lastIso) > 0 || isHs) return 'var(--tb-warning)';
     return 'var(--tb-border)';
   };
 
@@ -44,11 +52,19 @@ export const HomeFloorPlan: React.FC<HomeFloorPlanProps> = ({
   const dining = getRoomById('dining');
   const kitchen = getRoomById('kitchen');
 
-  const hsStatusLabel = (r: RoomDef, freshText: string, readyText: string) => {
-    const st = getRoomStatus(r, roomLastCleaned[r.id]);
+  const hsStatusLabel = (r: RoomDef, freshText: string, compact = false) => {
+    const lastIso = roomLastCleaned[r.id];
+    const st = getRoomStatus(r, lastIso);
+    const days = getDaysSince(lastIso);
     if (st === 'fresh') return freshText;
-    if (st === 'unlogged') return 'Tap to Blitz';
-    return readyText;
+    if (st === 'unlogged') return compact ? 'Tap' : 'Tap to Blitz';
+    if (days === 1) return compact ? 'Yesterday?' : 'Cleaned yesterday · Check in';
+    const qb = getQuietBonus(r, lastIso);
+    if (days !== null && days >= 2) {
+      if (compact) return qb > 0 ? `${days}d · +${qb}` : `Quiet ${days}d`;
+      return qb > 0 ? `Quiet ${days} days · +${qb} XP` : `Quiet ${days} days · Tap`;
+    }
+    return compact ? 'Ready' : 'Ready today · Tap';
   };
 
   if (mapView === 'horseshoe') {
@@ -84,7 +100,7 @@ export const HomeFloorPlan: React.FC<HomeFloorPlanProps> = ({
             🛋️ Front Living Room
           </text>
           <text x="224" y="96" textAnchor="middle" fontSize="12" fill="var(--tb-muted)">
-            {hsStatusLabel(living, '✓ Fresh today', 'Ready today · Tap')}
+            {hsStatusLabel(living, '✓ Fresh today')}
           </text>
         </g>
 
@@ -97,8 +113,8 @@ export const HomeFloorPlan: React.FC<HomeFloorPlanProps> = ({
           <text x="62" y="185" textAnchor="middle" fontSize="12" fontWeight="600" fill="var(--tb-fg)">
             Dining
           </text>
-          <text x="62" y="203" textAnchor="middle" fontSize="12" fill="var(--tb-muted)">
-            {hsStatusLabel(dining, '✓ Fresh today', 'Ready today')}
+          <text x="62" y="203" textAnchor="middle" fontSize="11" fill="var(--tb-muted)">
+            {hsStatusLabel(dining, '✓ Fresh today', true)}
           </text>
         </g>
 
@@ -110,7 +126,7 @@ export const HomeFloorPlan: React.FC<HomeFloorPlanProps> = ({
             🍳 Kitchen
           </text>
           <text x="258" y="201" textAnchor="middle" fontSize="12" fill="var(--tb-muted)">
-            {hsStatusLabel(kitchen, '✓ Fresh today · Tap anytime', 'Ready today · Tap')}
+            {hsStatusLabel(kitchen, '✓ Fresh today · Tap anytime')}
           </text>
         </g>
 
@@ -213,8 +229,8 @@ export const HomeFloorPlan: React.FC<HomeFloorPlanProps> = ({
         <text x="225" y="78" textAnchor="middle" fontSize="12" fontWeight="700" fill="var(--tb-fg)">
           Front Living
         </text>
-        <text x="225" y="96" textAnchor="middle" fontSize="12" fill="var(--tb-muted)">
-          {getRoomStatus(living, roomLastCleaned.living) === 'fresh' ? '✓ Fresh' : 'Needs reset'}
+        <text x="225" y="96" textAnchor="middle" fontSize="11" fill="var(--tb-muted)">
+          {hsStatusLabel(living, '✓ Fresh', true)}
         </text>
       </g>
 
@@ -223,8 +239,8 @@ export const HomeFloorPlan: React.FC<HomeFloorPlanProps> = ({
         <text x="165" y="184" textAnchor="middle" fontSize="12" fontWeight="700" fill="var(--tb-fg)">
           Dining
         </text>
-        <text x="165" y="202" textAnchor="middle" fontSize="12" fill="var(--tb-muted)">
-          {getRoomStatus(dining, roomLastCleaned.dining) === 'fresh' ? '✓' : 'Blitz'}
+        <text x="165" y="202" textAnchor="middle" fontSize="10.5" fill="var(--tb-muted)">
+          {hsStatusLabel(dining, '✓', true)}
         </text>
       </g>
 
@@ -233,8 +249,8 @@ export const HomeFloorPlan: React.FC<HomeFloorPlanProps> = ({
         <text x="257" y="186" textAnchor="middle" fontSize="12" fontWeight="700" fill="var(--tb-fg)">
           Kitchen
         </text>
-        <text x="257" y="204" textAnchor="middle" fontSize="12" fill="var(--tb-muted)">
-          {getRoomStatus(kitchen, roomLastCleaned.kitchen) === 'fresh' ? '✓ Fresh' : 'Reset'}
+        <text x="257" y="204" textAnchor="middle" fontSize="11" fill="var(--tb-muted)">
+          {hsStatusLabel(kitchen, '✓ Fresh', true)}
         </text>
       </g>
 
