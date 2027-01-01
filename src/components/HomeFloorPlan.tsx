@@ -84,7 +84,7 @@ export const HomeFloorPlan: React.FC<HomeFloorPlanProps> = ({
             🛋️ Front Living Room
           </text>
           <text x="224" y="96" textAnchor="middle" fontSize="12" fill="var(--tb-muted)">
-            {hsStatusLabel(living, '✓ Fresh', 'Needs reset · Tap')}
+            {hsStatusLabel(living, '✓ Fresh today', 'Ready today · Tap')}
           </text>
         </g>
 
@@ -98,7 +98,7 @@ export const HomeFloorPlan: React.FC<HomeFloorPlanProps> = ({
             Dining
           </text>
           <text x="62" y="203" textAnchor="middle" fontSize="12" fill="var(--tb-muted)">
-            {hsStatusLabel(dining, '✓ Fresh', 'Needs reset')}
+            {hsStatusLabel(dining, '✓ Fresh today', 'Ready today')}
           </text>
         </g>
 
@@ -110,7 +110,7 @@ export const HomeFloorPlan: React.FC<HomeFloorPlanProps> = ({
             🍳 Kitchen
           </text>
           <text x="258" y="201" textAnchor="middle" fontSize="12" fill="var(--tb-muted)">
-            {hsStatusLabel(kitchen, '✓ Fresh · Parallel galley', 'Needs reset · Tap')}
+            {hsStatusLabel(kitchen, '✓ Fresh today · Tap anytime', 'Ready today · Tap')}
           </text>
         </g>
 

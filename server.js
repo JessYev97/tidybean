@@ -220,9 +220,9 @@ function smartFallbackBlitz({ mode, roomId, durationMin, userNote, hasBefore, ha
     detectedTasks.unshift(note.charAt(0).toUpperCase() + note.slice(1));
   }
 
-  const mins = Math.max(5, Math.min(120, Number(durationMin) || 15));
+  const mins = Math.max(1, Math.min(240, Number(durationMin) || 15));
   const photoBonus = hasBefore && hasAfter ? 25 : hasAfter ? 15 : 0;
-  const baseXp = Math.min(160, Math.round(35 + mins * 2 + photoBonus));
+  const baseXp = Math.min(280, Math.round(30 + mins * 2.6 + photoBonus));
 
   return {
     aiMode: 'smart',
@@ -233,7 +233,7 @@ function smartFallbackBlitz({ mode, roomId, durationMin, userNote, hasBefore, ha
     summaryNote:
       hasBefore && hasAfter
         ? `Solid ${mins}-minute transformation in the ${roomName}! Drag the slider to admire your work.`
-        : `Great job tackling the ${roomName} — every bit of effort counts!`
+        : `Great job tackling the ${roomName} for ${mins} minutes — every bit of effort counts!`
   };
 }
 
@@ -264,7 +264,7 @@ app.post('/api/analyze-blitz', requireAuth, async (req, res) => {
             ? `You are Bean, a warm, encouraging home-cleaning & daily habits referee. The user typed this quick brain-dump of what they just accomplished: "${userNote}".
 Return ONLY valid JSON with these exact keys:
 {
-  "baseXp": integer between 25 and 180 based on real effort,
+  "baseXp": integer between 25 and 200 based on real effort,
   "detectedTasks": array of 1-8 concise concrete task strings,
   "clutterTags": array of 1-3 short clutter/habit category tags (e.g. "Dishes & Mugs", "Mail & Papers", "Laundry", "Self-Care"),
   "touchedRooms": array of matching room IDs from ["living","dining","kitchen","office","bedroom","spare","bathroom","laundry"],
@@ -273,9 +273,10 @@ Return ONLY valid JSON with these exact keys:
             : `You are Bean, a warm, supportive home-cleaning coach comparing ${images.length === 2 ? 'a BEFORE photo (first image) and AFTER photo (second image)' : 'an AFTER photo of a freshly tidied space'} in the user's "${roomName}".
 Session duration: ${durationMin} minutes. User note: "${userNote || 'none'}".
 Identify every concrete visual improvement you see (items cleared, surfaces wiped, laundry folded, chairs tucked, etc.) and notice what clutter types appeared in the BEFORE photo so we can spot home-system patterns over time.
+Reward longer deep-clean sessions generously (e.g., 15m ~ 80-100 XP, 30m ~ 130-160 XP, 60m deep clean ~ 200-260 XP).
 Return ONLY valid JSON with these exact keys:
 {
-  "baseXp": integer between 40 and 180 reflecting genuine effort,
+  "baseXp": integer between 40 and 280 reflecting genuine effort and duration,
   "detectedTasks": array of 2-6 specific concrete improvements spotted,
   "clutterTags": array of 1-3 concise clutter categories noticed (e.g. "Mail & Papers", "Dishes & Mugs", "Unfolded Laundry", "Stray Shoes & Bags"),
   "touchedRooms": ["${roomId}"],
@@ -285,7 +286,7 @@ Return ONLY valid JSON with these exact keys:
         const ai = await callGeminiJson({ apiKey, prompt, images });
         return res.json({
           aiMode: 'gemini',
-          baseXp: Math.max(25, Math.min(200, Math.round(Number(ai.baseXp) || 65))),
+          baseXp: Math.max(25, Math.min(300, Math.round(Number(ai.baseXp) || 65))),
           detectedTasks: Array.isArray(ai.detectedTasks) && ai.detectedTasks.length
             ? ai.detectedTasks.slice(0, 8).map((s) => String(s).slice(0, 140))
             : [`Reset and refreshed ${roomName}`],

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera, KeyRound, Pause, Pin, Play, Sparkles, X } from 'lucide-react';
 import { getQuietBonus, getRoomById, ROOMS } from '../data/homeConfig';
 import { compressImageFile } from '../utils/imageCompress';
@@ -73,6 +73,8 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
   const [afterImg, setAfterImg] = useState('');
   const [timerSec, setTimerSec] = useState(0);
   const [timerRunning, setTimerRunning] = useState(false);
+  const [manualMinutes, setManualMinutes] = useState<number | null>(null);
+  const [lockedDurationMin, setLockedDurationMin] = useState<number>(15);
   const [afterEffort, setAfterEffort] = useState<'quick' | 'solid' | 'deep'>('solid');
   const [userNote, setUserNote] = useState('');
   const [hiddenExtraOn, setHiddenExtraOn] = useState(false);
@@ -83,12 +85,46 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
   const [errorMsg, setErrorMsg] = useState('');
   const [analysis, setAnalysis] = useState<AiBlitzAnalysis | null>(null);
 
+  // Wall-clock refs so timer never freezes when phone screen locks or sleeps!
+  const accumulatedMsRef = useRef<number>(0);
+  const startedAtMsRef = useRef<number | null>(null);
+
+  const computeElapsedSeconds = useCallback(() => {
+    const runningMs = startedAtMsRef.current !== null ? Date.now() - startedAtMsRef.current : 0;
+    return Math.max(0, Math.floor((accumulatedMsRef.current + runningMs) / 1000));
+  }, []);
+
+  const startWallTimer = useCallback(() => {
+    if (startedAtMsRef.current === null) {
+      startedAtMsRef.current = Date.now();
+    }
+    setTimerRunning(true);
+    setTimerSec(computeElapsedSeconds());
+  }, [computeElapsedSeconds]);
+
+  const pauseWallTimer = useCallback(() => {
+    if (startedAtMsRef.current !== null) {
+      accumulatedMsRef.current += Date.now() - startedAtMsRef.current;
+      startedAtMsRef.current = null;
+    }
+    setTimerRunning(false);
+    setTimerSec(Math.max(0, Math.floor(accumulatedMsRef.current / 1000)));
+  }, []);
+
+  const resetWallTimer = useCallback(() => {
+    accumulatedMsRef.current = 0;
+    startedAtMsRef.current = null;
+    setTimerRunning(false);
+    setTimerSec(0);
+    setManualMinutes(null);
+  }, []);
+
   useEffect(() => {
     if (isOpen) {
       setMode(initialMode);
       setRoomId(initialRoomId || 'dining');
       setAfterImg('');
-      setTimerSec(0);
+      resetWallTimer();
       setAfterEffort('solid');
       setAnalyzing(false);
       setSaving(false);
@@ -103,29 +139,38 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
         if (missionContext.preloadedBefore) {
           setBeforeImg(missionContext.preloadedBefore);
           setStep(2);
-          setTimerRunning(true);
+          startWallTimer();
         } else {
           setBeforeImg('');
           setStep(1);
-          setTimerRunning(false);
         }
       } else {
         setBeforeImg('');
         setUserNote('');
         setStep(1);
-        setTimerRunning(false);
         setHiddenExtraOn(false);
         setHiddenExtraLabel('');
         setHiddenExtraSpotId(null);
       }
     }
-  }, [isOpen, initialMode, initialRoomId, missionContext]);
+  }, [isOpen, initialMode, initialRoomId, missionContext, resetWallTimer, startWallTimer]);
 
   useEffect(() => {
     if (!timerRunning) return;
-    const id = window.setInterval(() => setTimerSec((s) => s + 1), 1000);
-    return () => window.clearInterval(id);
-  }, [timerRunning]);
+    const sync = () => setTimerSec(computeElapsedSeconds());
+    sync();
+    const id = window.setInterval(sync, 1000);
+    const onWake = () => {
+      if (document.visibilityState === 'visible') sync();
+    };
+    document.addEventListener('visibilitychange', onWake);
+    window.addEventListener('focus', sync);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onWake);
+      window.removeEventListener('focus', sync);
+    };
+  }, [timerRunning, computeElapsedSeconds]);
 
   if (!isOpen) return null;
 
@@ -136,10 +181,17 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
   const roomPinnedSpots = pinnedSpots.filter((s) => s.status === 'pinned' && s.roomId === roomId);
 
   const formatTimer = (sec: number) => {
-    const m = Math.floor(sec / 60);
+    const h = Math.floor(sec / 3600);
+    const m = Math.floor((sec % 3600) / 60);
     const s = sec % 60;
+    if (h > 0) {
+      return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
     return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
   };
+
+  const liveEffectiveMinutes =
+    manualMinutes !== null ? manualMinutes : Math.max(1, Math.round(timerSec / 60));
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>, which: 'before' | 'after') => {
     const file = e.target.files?.[0];
@@ -207,7 +259,8 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
 
   const runAnalysis = async () => {
     setErrorMsg('');
-    setTimerRunning(false);
+    pauseWallTimer();
+    const finalElapsedSec = computeElapsedSeconds();
     setAnalyzing(true);
     try {
       const durationMin =
@@ -215,9 +268,15 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
           ? afterEffort === 'quick'
             ? 5
             : afterEffort === 'deep'
-            ? 30
+            ? 45
             : 15
-          : Math.max(5, Math.round(timerSec / 60) || 15);
+          : mode === 'quick'
+          ? 10
+          : manualMinutes !== null
+          ? Math.max(1, Math.min(240, manualMinutes))
+          : Math.max(1, Math.round(finalElapsedSec / 60));
+
+      setLockedDurationMin(durationMin);
 
       const combinedNote = [
         userNote.trim(),
@@ -260,16 +319,7 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
           ? computeBonus(effectiveRoomId)
           : { bonusXp: 0, extraDewdrops: 0, bonusLabel: '', matchedQuestId: null, completedSpotId: null };
 
-      const durationMin =
-        mode === 'after'
-          ? afterEffort === 'quick'
-            ? 5
-            : afterEffort === 'deep'
-            ? 30
-            : 15
-          : mode === 'quick'
-          ? 10
-          : Math.max(5, Math.round(timerSec / 60) || 15);
+      const durationMin = lockedDurationMin;
 
       const totalXp = Math.min(500, analysis.baseXp + bonus.bonusXp);
       const dewdropsEarned = Math.min(300, Math.max(10, Math.round(totalXp * 0.5) + bonus.extraDewdrops));
@@ -358,7 +408,7 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
                   setMode(m.id);
                   setStep(1);
                   setAnalysis(null);
-                  setTimerRunning(false);
+                  resetWallTimer();
                   setErrorMsg('');
                 }}
                 className={`flex-1 py-2 px-2 rounded-xl text-xs font-semibold border transition-colors ${
@@ -439,7 +489,7 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
                     <button
                       onClick={() => {
                         setStep(2);
-                        setTimerRunning(true);
+                        startWallTimer();
                       }}
                       className="flex-1 py-2.5 px-4 rounded-xl tb-primary-bg text-xs font-semibold"
                     >
@@ -474,7 +524,7 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
                   <button
                     onClick={() => {
                       setStep(2);
-                      setTimerRunning(true);
+                      startWallTimer();
                     }}
                     className="w-full py-2 text-xs font-medium tb-muted hover:tb-fg"
                   >
@@ -494,16 +544,69 @@ export const BlitzModal: React.FC<BlitzModalProps> = ({
                     ? `🗝️ ${missionContext.title} (${room.short})`
                     : `Blitzing: ${room.icon} ${room.name}`}
                 </p>
-                <div className="text-3xl font-bold tabular-nums tracking-tight">{formatTimer(timerSec)}</div>
-                <p className="text-xs tb-muted">Clean however feels best — counts up with zero stress.</p>
-                <div className="flex justify-center gap-2 pt-1">
+                <div className="text-3xl font-bold tabular-nums tracking-tight">
+                  {manualMinutes !== null ? `${manualMinutes} min` : formatTimer(timerSec)}
+                </div>
+                <p className="text-xs tb-muted">
+                  {manualMinutes !== null
+                    ? 'Custom time set — Bean will credit this full duration!'
+                    : 'Tracks real clock time even while your phone screen is locked.'}
+                </p>
+                <div className="flex justify-center items-center gap-2 pt-1">
                   <button
-                    onClick={() => setTimerRunning((r) => !r)}
+                    type="button"
+                    onClick={() => {
+                      setManualMinutes(null);
+                      if (timerRunning) pauseWallTimer();
+                      else startWallTimer();
+                    }}
                     className="px-4 py-2 rounded-xl tb-bg border tb-border text-xs font-semibold inline-flex items-center gap-1.5"
                   >
                     {timerRunning ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
                     {timerRunning ? 'Pause' : 'Resume'}
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setManualMinutes(Math.max(5, liveEffectiveMinutes - 5))}
+                    className="px-2.5 py-2 rounded-xl tb-bg border tb-border text-xs font-semibold"
+                    title="Subtract 5 minutes"
+                  >
+                    −5m
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setManualMinutes(Math.min(240, liveEffectiveMinutes + 5))}
+                    className="px-2.5 py-2 rounded-xl tb-bg border tb-border text-xs font-semibold"
+                    title="Add 5 minutes"
+                  >
+                    +5m
+                  </button>
+                </div>
+                <div className="flex flex-wrap justify-center gap-1.5 pt-1">
+                  {[15, 30, 45, 60].map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => {
+                        pauseWallTimer();
+                        setManualMinutes(m);
+                      }}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors ${
+                        manualMinutes === m ? 'tb-primary-bg border-transparent' : 'tb-bg tb-muted tb-border hover:tb-fg'
+                      }`}
+                    >
+                      {m}m
+                    </button>
+                  ))}
+                  {manualMinutes !== null && (
+                    <button
+                      type="button"
+                      onClick={() => setManualMinutes(null)}
+                      className="px-2 py-1 rounded-lg text-xs tb-primary-text underline"
+                    >
+                      Use timer
+                    </button>
+                  )}
                 </div>
               </div>
 

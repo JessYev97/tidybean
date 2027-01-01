@@ -110,16 +110,20 @@ export function getCurrentStageIndex(xp: number): number {
 
 export function getDaysSince(isoTimestamp?: string): number | null {
   if (!isoTimestamp) return null;
-  const diffMs = Date.now() - new Date(isoTimestamp).getTime();
-  if (Number.isNaN(diffMs) || diffMs < 0) return 0;
-  return Math.floor(diffMs / (1000 * 60 * 60 * 24));
+  const cleaned = new Date(isoTimestamp);
+  if (Number.isNaN(cleaned.getTime())) return null;
+  const now = new Date();
+  const cleanedDay = new Date(cleaned.getFullYear(), cleaned.getMonth(), cleaned.getDate()).getTime();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const diffDays = Math.round((today - cleanedDay) / (1000 * 60 * 60 * 24));
+  return Math.max(0, diffDays);
 }
 
 export function getRoomStatus(room: RoomDef, lastCleanedIso?: string): 'unlogged' | 'fresh' | 'ready' | 'quiet' {
   const days = getDaysSince(lastCleanedIso);
   if (days === null) return 'unlogged';
   if (room.group === 'horseshoe') {
-    if (days <= 1) return 'fresh';
+    if (days === 0) return 'fresh';
     return 'ready';
   }
   if (days <= 2) return 'fresh';

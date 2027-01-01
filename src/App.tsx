@@ -1094,7 +1094,7 @@ export default function App() {
                 <span>
                   Horseshoe Calm: <strong className="tb-fg">{freshHsCount}/3 Fresh</strong>
                 </span>
-                <span>Parallel across the half wall</span>
+                <span>Resets daily at midnight</span>
               </div>
             </section>
 
